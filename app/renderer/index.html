@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' 'unsafe-eval'; img-src 'self' data: https: http:; media-src *; frame-src http: https:;" />
+<title>ARCA</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="titlebar">
+    <div class="tb-brand">
+      <img class="tb-mark" src="assets/icon.png" alt="" />
+      <span class="tb-name">ARCA</span>
+      <span class="tb-code">EVERYTHING IN ONE</span>
+    </div>
+    <div class="tb-right">
+      <span class="tb-status" id="tbStatus">正在读取状态…</span>
+      <div class="tb-btns">
+        <button class="tb-btn" id="btnMin" title="最小化">—</button>
+        <button class="tb-btn" id="btnMax" title="最大化">▢</button>
+        <button class="tb-btn tb-close" id="btnClose" title="退出">✕</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="shell">
+    <aside class="rail">
+      <nav class="nav" id="nav"></nav>
+      <div class="rail-foot">
+        <div class="rail-ver" id="railVer">v1.0.0</div>
+      </div>
+    </aside>
+
+    <main class="content">
+      <section class="page page-video" id="pageVideo" hidden></section>
+      <section class="page page-web" id="pageWeb" hidden></section>
+      <div class="page-wrap" id="pageDynamic"></div>
+    </main>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <div class="modal-mask" id="modalMask" hidden>
+    <div class="modal">
+      <div class="modal-head" id="modalHead">添加模块</div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-foot">
+        <button class="btn quiet small" id="modalCancel">取消</button>
+        <button class="btn ink small" id="modalOk">添加</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="i18n.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

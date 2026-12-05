@@ -1,0 +1,39 @@
+# 构建产物 / 运行时
+node_modules/
+dist/
+out/
+build/
+*.exe
+*.msi
+*.dmg
+*.app
+*.asar
+
+# 本地下载的第三方工具
+vendor/
+tools/7z.exe
+tools/7z.dll
+*.7z
+*.zip
+
+# 安装器临时文件
+payload.7z
+setup-core.exe
+
+# 本地配置 / 日志 / 截图
+config.json
+picks.json
+trans.json
+debug.log
+*.log
+_screenshots/
+_shots/
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.user
+*.suo
