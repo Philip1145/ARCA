@@ -1306,6 +1306,100 @@ const modRemote = {};
 
 function cleanVer (v) { return String(v || '').replace(/^[vV]/, '').trim(); }
 
+function githubRepoSlug (url) {
+  const s = String(url || '').trim();
+  const m = s.match(/github\.com\/([^/\s]+)\/([^/\s#?]+)/i) || s.match(/^([\w.-]+)\/([\w.-]+)$/);
+  if (!m) return '';
+  return m[1] + '/' + String(m[2] || '').replace(/\.git$/i, '');
+}
+
+function githubSlugPart (s) {
+  return String(s || 'tool').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'tool';
+}
+
+/* 后加的 GitHub 工具：没有内置 vendor 清单，直接用它自己的 GitHub Release 做更新 */
+function extraUpdateInfo (key) {
+  const x = (config.extra || []).find((v) => v && v.key === key);
+  if (!x || x.type === 'web') return null;
+  const exe = String((config.apps || {})[key] || '');
+  const repoSlug = githubRepoSlug(x.repo);
+  return {
+    extra: true,
+    key,
+    name: x.name || x.en || key,
+    en: x.en || x.name || key,
+    exe,
+    dir: exe ? path.dirname(exe) : '',
+    version: String(x.version || ''),
+    repo: repoSlug ? ('https://github.com/' + repoSlug) : String(x.repo || ''),
+    repoSlug,
+    addedAt: x.addedAt || ''
+  };
+}
+
+async function resolveGithubLatest (repo) {
+  const slug = githubRepoSlug(repo);
+  if (!slug) return { ok: false, error: '没有关联 GitHub 仓库' };
+  let version = '';
+  let assets = [];
+  let source = 'github';
+  const r = await readFeed('https://api.github.com/repos/' + slug + '/releases/latest');
+  if (r.ok && r.data) {
+    const data = r.data;
+    version = cleanVer(data.tag_name || data.name || '');
+    assets = Array.isArray(data.assets) ? data.assets.slice() : [];
+  } else {
+    const h = await githubHtmlRelease(slug);
+    if (!h.ok) return { ok: false, error: h.error || r.error || '无法读取 GitHub 发布信息' };
+    version = cleanVer(h.version || '');
+    assets = Array.isArray(h.assets) ? h.assets.slice() : [];
+    source = 'html';
+  }
+  if (!version) return { ok: false, error: '发布里没有版本号' };
+  assets.sort((a, b) => scoreAsset(b.name, b.size) - scoreAsset(a.name, a.size));
+  const hit = assets.find((a) => scoreAsset(a.name, a.size) > 0) || null;
+  return {
+    ok: true,
+    version,
+    source,
+    repo: slug,
+    url: hit ? String(hit.browser_download_url || '') : '',
+    assetName: hit ? String(hit.name || '') : '',
+    size: hit ? Number(hit.size || 0) : 0
+  };
+}
+
+async function checkExtraModuleUpdate (key, ex) {
+  ex = ex || extraUpdateInfo(key);
+  if (!ex) return { ok: false, error: '找不到这个模块' };
+  const current = String(ex.version || '');
+  if (!ex.repoSlug) return { ok: false, error: '这个模块是手动添加的，没有关联 GitHub 仓库，无法在线更新', current };
+  if (!ex.exe || !fs.existsSync(ex.exe)) return { ok: false, error: '找不到这个模块的主程序，请先重新设置程序位置', current };
+  const rel = await resolveGithubLatest(ex.repoSlug);
+  if (!rel.ok) return { ok: false, error: rel.error, current };
+  if (!rel.url) return { ok: false, error: '这个发布里没有 Windows 可用的 zip/exe 资产', current };
+  modRemote[key] = {
+    version: rel.version,
+    url: rel.url,
+    asset: 'auto',
+    assetName: rel.assetName,
+    size: rel.size,
+    repo: rel.repo,
+    source: rel.source
+  };
+  return {
+    ok: true,
+    current,
+    latest: rel.version,
+    hasUpdate: !current || cmpVersion(rel.version, current) > 0,
+    notes: 'GitHub · ' + rel.repo,
+    url: rel.url,
+    asset: 'auto',
+    source: rel.source,
+    repo: 'https://github.com/' + rel.repo
+  };
+}
+
 function pickAssetUrl (assets, want) {
   if (!Array.isArray(assets) || !assets.length) return '';
   let hit = null;
@@ -1322,7 +1416,13 @@ function pickAssetUrl (assets, want) {
 
 async function checkModuleUpdate (key) {
   const info = bundledInfo(key);
-  if (!info) return { ok: false, error: '这个模块没有内置副本，无法在线更新（可用「指定路径」指向外部安装）' };
+  if (!info) {
+    const ex = extraUpdateInfo(key);
+    if (ex) return await checkExtraModuleUpdate(key, ex);
+    const x = (config.extra || []).find((v) => v && v.key === key);
+    if (x && x.type === 'web') return { ok: false, error: '网页模块不支持在线更新' };
+    return { ok: false, error: '这个模块没有内置副本，无法在线更新（可用「指定路径」指向外部安装）' };
+  }
   const r = await readFeed(info.feed);
   if (!r.ok) return { ok: false, error: r.error, current: info.version };
   const spec = r.data || {};
@@ -1363,20 +1463,25 @@ async function checkModuleUpdate (key) {
 let modAutoTimer = null;
 let modAutoBusy = false;
 
-/* 自动检查四个内置程序：启动后 10 秒跑一次，之后每 6 小时一次；失败不打扰用户，只记进配置 */
+/* 自动检查已装工具（内置 + 后加的 GitHub 工具）：启动后 10 秒跑一次，之后每 6 小时一次；失败不打扰用户，只记进配置 */
 async function autoCheckModules (reason) {
   if (modAutoBusy) return { ok: false, error: 'busy' };
   modAutoBusy = true;
   const out = {};
   let okCount = 0;
-  for (const key of CATALOG.map((s) => s.key)) {
-    if (!bundledInfo(key)) { out[key] = { latest: '', hasUpdate: false, checkedAt: new Date().toISOString(), error: '' }; continue; }
+  const keys = CATALOG.map((s) => s.key);
+  for (const x of (config.extra || [])) {
+    if (x && x.key && x.type !== 'web' && githubRepoSlug(x.repo) && keys.indexOf(x.key) < 0) keys.push(x.key);
+  }
+  for (const key of keys) {
+    const curInfo = bundledInfo(key) || extraUpdateInfo(key);
+    if (!curInfo) { out[key] = { latest: '', hasUpdate: false, checkedAt: new Date().toISOString(), error: '' }; continue; }
     try {
       const r = await checkModuleUpdate(key);
       if (r && r.ok) {
         okCount++;
         // 检查期间可能刚好装/更新完，按“此刻”的已装版本再判一次，避免旧结果把可更新标又挂回去
-        const nowInfo = bundledInfo(key);
+        const nowInfo = bundledInfo(key) || extraUpdateInfo(key);
         const nowVer = nowInfo ? String(nowInfo.version || '') : '';
         const latest = String(r.latest || '');
         const stillNew = !!(r.hasUpdate && (!nowVer || cmpVersion(latest, nowVer) > 0));
@@ -2381,11 +2486,244 @@ async function cleanModuleShortcuts (info, work, since) {
 }
 
 
+/* 后加的 GitHub 工具：复用它们自己的 GitHub Release 做在线更新 / 本地更新包导入 */
+async function applyExtraModuleUpdate (key, zipPath) {
+  if (updating) return { ok: false, error: '已有更新正在进行' };
+  const ex = extraUpdateInfo(key);
+  if (!ex) return { ok: false, error: '找不到这个模块' };
+  if (!ex.exe || !fs.existsSync(ex.exe)) return { ok: false, error: '找不到这个模块的主程序，请先重新设置程序位置' };
+  if (!zipPath && !ex.repoSlug) return { ok: false, error: '这个模块是手动添加的，没有关联 GitHub 仓库，无法在线更新' };
+
+  let version = String(ex.version || '');
+  let assetName = '';
+  let downloadUrl = '';
+  let expectSize = 0;
+  if (zipPath) {
+    assetName = path.basename(String(zipPath));
+    try {
+      const fr = await checkModuleUpdate(key);
+      if (fr && fr.ok && fr.latest && (!version || cmpVersion(String(fr.latest), version) > 0)) version = String(fr.latest);
+    } catch (e) {}
+  } else {
+    let fresh = null;
+    try { fresh = await checkModuleUpdate(key); } catch (e) { fresh = null; }
+    if (!fresh || !fresh.ok) return { ok: false, error: (fresh && fresh.error) || '检查更新失败' };
+    if (!fresh.hasUpdate) return { ok: false, error: '当前已是最新版本 ' + (fresh.current || version || '') };
+    const remote = modRemote[key] || {};
+    downloadUrl = String(remote.url || fresh.url || '');
+    expectSize = Number(remote.size || 0);
+    version = String(remote.version || fresh.latest || version);
+    assetName = String(remote.assetName || '');
+    if (!assetName && downloadUrl) {
+      try { assetName = decodeURIComponent(String(downloadUrl).split('/').pop().split('?')[0]); } catch (e) { assetName = 'download.bin'; }
+    }
+    if (!downloadUrl) return { ok: false, error: '发布里没有可用的 Windows 下载包' };
+    if (!path.extname(assetName)) assetName += '.zip';
+  }
+
+  const stamp = String(Date.now());
+  const work = path.join(os.tmpdir(), 'arca-mod-' + githubSlugPart(key) + '-' + stamp);
+  const safeName = String(assetName || 'pkg.bin').replace(/[\\/:*?"<>|]/g, '_');
+  const relDir = path.dirname(ex.exe);
+  const vendorRoot = path.resolve(VENDOR_DIR);
+  const curDir = path.resolve(relDir);
+  const inVendor = curDir === vendorRoot || curDir.startsWith(vendorRoot + path.sep);
+  const fallbackSlug = githubSlugPart(ex.repoSlug ? ex.repoSlug.split('/')[1] : key.replace(/^gh-/, ''));
+  const target = inVendor ? curDir : path.join(VENDOR_DIR, 'custom-' + fallbackSlug);
+  const wasRunning = await tasklistHas(ex.exe);
+  updating = true;
+  let backup = '';
+  let movedOld = false;
+  try {
+    fs.mkdirSync(work, { recursive: true });
+    const file = path.join(work, safeName);
+    send('module:updateStatus', { key, phase: 'download' });
+    if (zipPath) {
+      fs.copyFileSync(String(zipPath), file);
+    } else {
+      const candidates = mirrorCandidates(downloadUrl);
+      const dl = await downloadBest(candidates, file,
+        (received, total) => send('module:updateStatus', { key, phase: 'download', received, total, mirror: true }),
+        (pick, i) => send('module:updateStatus', { key, phase: 'download', retry: i, received: 0, total: 0, mirror: true, source: pick.url, speed: pick.kbps })
+      );
+      if (!dl.ok) throw new Error('下载失败（镜像与直连都没成功）：' + dl.error);
+      if (expectSize && Math.abs(fs.statSync(file).size - expectSize) > 2 * 1024 * 1024) {
+        throw new Error('下载大小不符（' + fs.statSync(file).size + ' vs ' + expectSize + '）');
+      }
+    }
+    const z7 = findSevenZip();
+    if (!z7) throw new Error('缺少 7-Zip 解包工具（resources\\app\\tools\\7z.exe）');
+
+    if (wasRunning) {
+      send('module:updateStatus', { key, phase: 'apply' });
+      stopApp(key);
+      for (let i = 0; i < 24; i++) {
+        await sleep(250);
+        if (!(await tasklistHas(ex.exe))) break;
+      }
+      if (await tasklistHas(ex.exe)) throw new Error(ex.name + ' 正在运行且无法自动关闭，请先退出它再更新');
+    }
+
+    let srcDir = '';
+    let relExe = '';
+    let installerDone = false;
+    if (/\.exe$/i.test(safeName)) {
+      const looksSetup = /(setup|installer|install[-_. ])/i.test(safeName);
+      if (!looksSetup) {
+        // 单文件绿色版：把新的 exe 放成一个目录再整体替换
+        const singleDir = path.join(work, 'single');
+        fs.mkdirSync(singleDir, { recursive: true });
+        const singleName = path.basename(ex.exe) || safeName;
+        fs.copyFileSync(file, path.join(singleDir, singleName));
+        srcDir = singleDir;
+        relExe = singleName;
+      } else {
+        // 先尝试用 7-Zip 直接解包安装器，避免运行安装器写注册表/塞快捷方式
+        send('module:updateStatus', { key, phase: 'extract' });
+        const outDir = path.join(work, 'out');
+        fs.mkdirSync(outDir, { recursive: true });
+        const probe = (root) => { const p = pickExeInDir(root); return p ? path.dirname(p) : ''; };
+        try {
+          const exOut = await extractWith(z7, file, outDir, probe);
+          if (exOut.ok) {
+            const found = pickExeInDir(exOut.dir);
+            if (found) {
+              srcDir = exOut.dir;
+              relExe = path.relative(exOut.dir, found);
+            }
+          }
+        } catch (e) {}
+        if (!srcDir) {
+          // 兜底：静默运行安装器，先备份旧目录，失败时回滚
+          send('module:updateStatus', { key, phase: 'install' });
+          const bak = target + '.old-' + stamp;
+          if (fs.existsSync(target)) {
+            try { fs.renameSync(target, bak); } catch (e) { throw new Error('无法准备安装目录（程序可能仍在运行）：' + e.message); }
+            movedOld = true;
+            backup = bak;
+          }
+          fs.mkdirSync(target, { recursive: true });
+          const ir = await runInstaller(file, target);
+          if (!ir.ok) throw new Error('安装器执行失败：' + ir.error);
+          await sleep(1200);
+          let exeFound = pickExeInDir(target);
+          const exeBase = path.basename(ex.exe);
+          for (let i = 0; !exeFound && i < 12; i++) {
+            await sleep(1000);
+            const dir = findExeDir(target, exeBase);
+            if (dir) exeFound = path.join(dir, exeBase);
+          }
+          if (!exeFound) throw new Error('安装器没有在目标目录产出可执行文件，已尝试回滚');
+          relExe = path.relative(target, exeFound);
+          srcDir = target;
+          installerDone = true;
+          movedOld = false;
+        }
+      }
+    } else {
+      send('module:updateStatus', { key, phase: 'extract' });
+      const outDir = path.join(work, 'out');
+      fs.mkdirSync(outDir, { recursive: true });
+      const probe = (root) => { const p = pickExeInDir(root); return p ? path.dirname(p) : ''; };
+      const exOut = await extractWith(z7, file, outDir, probe);
+      if (!exOut.ok) throw new Error('解包失败：' + exOut.error);
+      const found = pickExeInDir(exOut.dir);
+      if (!found) throw new Error('包里找不到可执行文件（可能是安装器或非 Windows 包）');
+      srcDir = exOut.dir;
+      relExe = path.relative(exOut.dir, found);
+    }
+    if (!srcDir) throw new Error('更新包没有可用的程序文件');
+
+    let finalExe = '';
+    if (installerDone) {
+      finalExe = path.join(target, relExe);
+    } else {
+      // 先在目标同盘准备新目录，替换前校验 exe，失败保留原目录
+      const staged = target + '.new-' + stamp;
+      try {
+        fs.rmSync(staged, { recursive: true, force: true });
+        copyDir(srcDir, staged);
+      } catch (e) {
+        try { fs.rmSync(staged, { recursive: true, force: true }); } catch (e2) {}
+        throw new Error('准备新版本文件失败（当前版本未改动）：' + e.message);
+      }
+      const pickedExe = pickExeInDir(staged);
+      if (!pickedExe) {
+        try { fs.rmSync(staged, { recursive: true, force: true }); } catch (e) {}
+        throw new Error('新版本目录里找不到可执行文件（已中止，当前版本未改动）');
+      }
+      relExe = path.relative(staged, pickedExe);
+      const bak = target + '.old-' + stamp;
+      if (fs.existsSync(target)) {
+        try { fs.renameSync(target, bak); } catch (e) {
+          try { fs.rmSync(staged, { recursive: true, force: true }); } catch (e2) {}
+          throw new Error('无法替换程序目录（程序可能仍在运行）：' + e.message);
+        }
+        movedOld = true;
+        backup = bak;
+      }
+      try {
+        fs.renameSync(staged, target);
+      } catch (e) {
+        try { if (movedOld && fs.existsSync(bak)) fs.renameSync(bak, target); } catch (e2) {}
+        movedOld = false;
+        throw new Error('替换程序目录失败，已回滚：' + e.message);
+      }
+      movedOld = false;
+      finalExe = path.join(target, relExe);
+    }
+
+    if (!fs.existsSync(finalExe)) {
+      const alt = pickExeInDir(target);
+      if (alt) finalExe = alt;
+      else throw new Error('新版本里找不到主程序');
+    }
+
+    const needDotNet = detectDotNetDesktop(target);
+    if (needDotNet && !hasDotNetDesktop(needDotNet)) {
+      try {
+        send('module:updateStatus', { key, phase: 'env' });
+        await ensureDotNetDesktop(needDotNet);
+      } catch (e) {}
+    }
+
+    if (!version) version = String(ex.version || '');
+    const x = (config.extra || []).find((v) => v && v.key === key);
+    if (x) x.version = version;
+    config.apps[key] = finalExe;
+    try { writeMetaVersion(target, ex.name, path.basename(finalExe), version); } catch (e) {}
+    saveConfig();
+    send('module:updateStatus', { key, phase: 'done', version });
+    markModuleCurrent(key, version);
+    pushState();
+    setTimeout(() => { autoCheckModules('after-apply').catch(() => {}); }, 2500);
+    if (wasRunning) setTimeout(() => { try { launchApp(key, false); } catch (e) {} }, 900);
+    try { fs.rmSync(work, { recursive: true, force: true }); } catch (e) {}
+    updating = false;
+    return { ok: true, version, backup };
+  } catch (e) {
+    try {
+      if (movedOld && backup) {
+        try { fs.rmSync(target, { recursive: true, force: true }); } catch (e2) {}
+        if (fs.existsSync(backup)) fs.renameSync(backup, target);
+      }
+    } catch (e2) {}
+    updating = false;
+    try { fs.rmSync(work, { recursive: true, force: true }); } catch (e2) {}
+    return { ok: false, error: e.message };
+  }
+}
+
 /* 三种发布形态：zip（含程序目录）、exe（单文件替换）、installer（NSIS 安装包静默装进内置目录） */
 async function applyModuleUpdate (key, zipPath) {
   if (updating) return { ok: false, error: '已有更新正在进行' };
   const info = bundledInfo(key);
-  if (!info) return { ok: false, error: '这个模块没有内置副本可更新' };
+  if (!info) {
+    const x = (config.extra || []).find((v) => v && v.key === key);
+    if (x && x.type === 'web') return { ok: false, error: '网页模块不支持在线更新' };
+    if (x) return await applyExtraModuleUpdate(key, zipPath);
+    return { ok: false, error: '这个模块没有内置副本可更新' };
+  }
 
   let spec = null;
   let kind = 'zip';
