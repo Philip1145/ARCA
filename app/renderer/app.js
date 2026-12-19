@@ -383,9 +383,9 @@ function renderModule (key) {
         </div>
         <div class="install-prog" id="instProg"><div class="install-prog-track"><i id="instBar"></i></div><span class="install-prog-text" id="instText">准备中…</span></div>
       </div>` : ''}
-      ${m.bundled ? `<div class="mod-up">
+      ${(m.bundled || (m.extra && m.kind === 'app' && m.repo)) ? `<div class="mod-up">
         <div class="col-title">UPDATE · 本地副本更新</div>
-        <div class="kv-row"><span class="kv-key">已装版本</span><span class="kv-val">v${esc(m.bundledVersion || '—')}</span></div>
+        <div class="kv-row"><span class="kv-key">已装版本</span><span class="kv-val">v${esc(m.extra ? (m.version || '—') : (m.bundledVersion || '—'))}</span></div>
         ${m.modHasUpdate ? `<div class="kv-row"><span class="kv-key">线上版本</span><span class="kv-val up-text">v${esc(m.modLatest)} · 可更新</span></div>` : `<div class="kv-row"><span class="kv-key">线上版本</span><span class="kv-val">${m.modCheckedAt ? '已是最新' : '尚未检查'}</span></div>`}
         <div class="kv-row"><span class="kv-key">分发方式</span><span class="kv-val">从 GitHub 安装到程序目录（vendor），不依赖外部安装</span></div>
         <div class="up-actions">
@@ -641,7 +641,7 @@ function renderSettings () {
       </div>
       <div id="modUpGrid"></div>
       <div class="up-progress" id="modUpProg"><div class="up-progress-track"><i id="modUpBar"></i></div><span class="up-progress-text">准备中…</span></div>
-      <div class="set-row"><label></label><span class="up-line" id="modUpMsg" style="grid-column:2/-1">检查更新会实时问 GitHub；打开窗口 10 秒后自动查一遍，之后每 6 小时一次，有新版会在左栏标「可更新」。</span></div>
+      <div class="set-row"><label></label><span class="up-line" id="modUpMsg" style="grid-column:2/-1">检查更新会实时问 GitHub；打开窗口 10 秒后自动查一遍（包含后加的 GitHub 工具），之后每 6 小时一次，有新版会在左栏标「可更新」。</span></div>
     </div>
 
     ${hiddenList.length ? `<div class="set-section">
@@ -724,20 +724,27 @@ function renderSettings () {
     pathGrid.appendChild(row);
   }
 
-  // 内置程序的更新行
+  // 已装工具的更新行：内置推荐工具 + 后加的软件（GitHub 工具显示在线更新，手动添加的只展示路径）
   const modUpGrid = box.querySelector('#modUpGrid');
   const bundledMods = S.modules.filter((m) => m.recommends && m.exists);
-  if (!bundledMods.length) {
-    modUpGrid.appendChild(el('<div class="set-empty">还没有装任何推荐工具。回总览页点「下载」装一个，之后这里会出现它的更新入口。</div>'));
+  const extraMods = S.modules.filter((m) => m.extra && m.kind === 'app' && m.exists);
+  const modUpMods = bundledMods.concat(extraMods);
+  if (!modUpMods.length) {
+    modUpGrid.appendChild(el('<div class="set-empty">还没有装任何工具。回总览页点「下载」装一个，或在下面从 GitHub 添加工具，之后这里会出现它的更新入口。</div>'));
   }
-  for (const m of bundledMods) {
+  for (const m of modUpMods) {
+    const ver = m.extra ? (m.version || '—') : (m.bundledVersion || '—');
+    const hasRepo = !m.extra || !!m.repo;
+    const actions = hasRepo
+      ? `<button class="btn small ${m.modHasUpdate ? 'ink' : 'quiet'}" data-mup="${m.key}" data-mact="online">在线更新</button>
+        <button class="btn small quiet" data-mup="${m.key}" data-mact="check">检查更新</button>
+        <button class="btn small quiet" data-mup="${m.key}" data-mact="zip">导入更新包</button>`
+      : '<span class="set-hint">手动添加，无 GitHub 更新源</span>';
     const row = el(`<div class="set-row">
-      <label>${esc(m.en)}<i class="kv-tag">v${esc(m.bundledVersion || '—')}</i></label>
+      <label>${esc(m.en)}${m.extra ? '<i class="kv-tag">后加</i>' : ''}<i class="kv-tag">v${esc(ver)}</i></label>
       <span class="kv-inline">${esc(m.exe)}</span>
       <span class="add-btns">
-        <button class="btn small ${m.modHasUpdate ? 'ink' : 'quiet'}" data-mup="${m.key}" data-mact="online">在线更新</button>
-        <button class="btn small quiet" data-mup="${m.key}" data-mact="check">检查更新</button>
-        <button class="btn small quiet" data-mup="${m.key}" data-mact="zip">导入更新包</button>
+        ${actions}
       </span>
     </div>`);
     modUpGrid.appendChild(row);
@@ -758,7 +765,8 @@ function renderSettings () {
       modUpAll.textContent = '更新中…';
       upLine('正在检查 GitHub 上的最新版本…', false, 'modUpMsg');
       const todo = [];
-      for (const m of S.modules.filter((x) => x.recommends && x.exists)) {
+      const targets = S.modules.filter((x) => x.exists && (x.recommends || (x.extra && x.kind === 'app' && x.repo)));
+      for (const m of targets) {
         const r = await api.checkModuleUpdate(m.key);
         if (r && r.ok && r.hasUpdate) todo.push({ key: m.key, en: m.en, latest: r.latest });
       }
@@ -786,8 +794,8 @@ function renderSettings () {
         upLine(`完成 ${done} 个，失败 ${fails.length} 个 · ${fails.join(' · ')}`, true, 'modUpMsg');
         toast('部分更新失败：' + fails.join('；'), true);
       } else {
-        upLine(`已从 GitHub 更新 ${done} 个内置程序`, false, 'modUpMsg');
-        toast('已更新 ' + done + ' 个内置程序');
+        upLine(`已从 GitHub 更新 ${done} 个工具`, false, 'modUpMsg');
+        toast('已更新 ' + done + ' 个工具');
       }
     });
   }
@@ -1128,7 +1136,7 @@ async function moduleImport (key, target) {
   const m = mod(key);
   const p = await api.pickUpdateZip(key);
   if (!p.ok) return;
-  upLine('正在导入更新包并替换内置副本…', false, target);
+  upLine('正在导入更新包并替换本地副本…', false, target);
   toast('正在更新 ' + m.en);
   const r = await api.applyModuleUpdate(key, p.path);
   if (!r.ok) {
@@ -1138,7 +1146,7 @@ async function moduleImport (key, target) {
     toast('更新失败：' + r.error, true);
     return;
   }
-  upLine(`已更新到 v${r.version}，旧版本备份在 ${r.backup}`, false, target);
+  upLine(`已更新到 v${r.version}${r.backup ? '，旧版本备份在 ' + r.backup : ''}`, false, target);
   toast(m.en + ' 已更新到 v' + r.version);
   S = await api.getState();
   renderNav();
