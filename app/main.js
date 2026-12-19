@@ -796,7 +796,8 @@ async function checkUpdate () {
 }
 
 const UA = 'ARCA/1.1.10';
-const DEFAULT_MIRRORS = ['https://gh-proxy.com/', 'https://ghproxy.net/', 'https://ghfast.top/'];
+const STALL_MS = 15000;
+const DEFAULT_MIRRORS = ['https://hk.gh-proxy.com/', 'https://gh-proxy.org/', 'https://gh-proxy.com/', 'https://ghproxy.net/', 'https://ghfast.top/'];
 const MIRROR_ALL = DEFAULT_MIRRORS.concat(['']);
 const MIRROR_SAMPLE = 'https://github.com/git-for-windows/git/releases/download/v2.47.1.windows.1/Git-2.47.1-64-bit.exe';
 let MIRROR_RANK = null;
@@ -948,114 +949,180 @@ function probeSpeed (url, bytes, ms) {
 async function rankCandidates (list) {
   const uniq = [];
   for (const u of list) if (u && uniq.indexOf(u) < 0) uniq.push(u);
-  const probes = await Promise.all(uniq.map(async (u) => ({ url: u, r: await probeSpeed(u, 262144, 8000) })));
+  const probes = await Promise.all(uniq.map(async (u) => ({ url: u, r: await probeSpeed(u, 262144, 9000) })));
   const okList = probes.filter((p) => p.r.ok).sort((a, b) => b.r.kbps - a.r.kbps);
   const badList = probes.filter((p) => !p.r.ok);
   return okList.map((p) => ({ url: p.url, kbps: Math.round(p.r.kbps), total: p.r.total || 0 }))
     .concat(badList.map((p) => ({ url: p.url, kbps: 0, total: 0 })));
 }
 
-function rangeToFile (url, start, end, dest, onBytes) {
+function rangeToFile (url, start, end, dest, onProgress, opts) {
+  const o = opts || {};
+  const append = !!o.append;
+  const initial = append ? (Number(o.have) || 0) : 0;
+  const want = end - start + 1;
   return new Promise((resolve) => {
-    const want = end - start + 1;
-    let settled = false, got = 0, f = null, idleTimer = null, resRef = null;
-    const done = (o) => {
+    let settled = false, got = 0, f = null, idleTimer = null, resRef = null, reqRef = null;
+    const finish = (result) => {
       if (settled) return;
       settled = true;
       if (idleTimer) clearTimeout(idleTimer);
       try { if (resRef) resRef.destroy(); } catch (e) {}
-      try { if (f) f.destroy(); } catch (e) {}
-      if (!o.ok) { try { fs.rmSync(dest, { force: true }); } catch (e) {} }
-      resolve(o);
+      try { if (reqRef) reqRef.destroy(); } catch (e) {}
+      const finalGot = initial + got;
+      // 等文件句柄真正关闭后再返回，下一次续传才能看到已写入的字节
+      const doneFile = () => {
+        if (finalGot <= 0) { try { fs.rmSync(dest, { force: true }); } catch (e) {} }
+        resolve(Object.assign({}, result, { got: finalGot, size: finalGot }));
+      };
+      if (!f || f.closed) return doneFile();
+      f.once('close', doneFile);
+      try { f.end(); } catch (e) { doneFile(); }
     };
+    const fail = (error, extra) => finish(Object.assign({ ok: false, error }, extra || {}));
     const bump = () => {
       if (idleTimer) clearTimeout(idleTimer);
-      idleTimer = setTimeout(() => done({ ok: false, error: '分段超时（20 秒没有新数据）' }), 20000);
+      idleTimer = setTimeout(() => fail('分段超时（' + Math.round(STALL_MS / 1000) + ' 秒没有新数据）'), STALL_MS);
     };
-    try { fs.rmSync(dest, { force: true }); } catch (e) {}
-    f = fs.createWriteStream(dest);
-    f.on('error', (e) => done({ ok: false, error: e.message }));
+    try {
+      if (append) {
+        if (fs.existsSync(dest) && fs.statSync(dest).size !== initial) {
+          return fail('续传文件大小不符', { corrupt: true });
+        }
+      } else {
+        try { fs.rmSync(dest, { force: true }); } catch (e) {}
+      }
+    } catch (e) {}
+    f = fs.createWriteStream(dest, append ? { flags: 'a' } : { flags: 'w' });
+    f.on('error', (e) => fail(e.message));
     bump();
-    followGet(url, { Range: 'bytes=' + start + '-' + end }, 0, (res) => {
-      resRef = res;
+    const req = followGet(url, { Range: 'bytes=' + start + '-' + end }, 0, (res, rq) => {
+      resRef = res; reqRef = rq;
       // 分段请求必须拿到 206；返回 200 说明这条线路忽略了 Range，不能当分段用
       if (res.statusCode !== 206) {
         res.resume();
-        return done({ ok: false, error: res.statusCode === 200 ? '线路不支持分段下载' : ('HTTP ' + res.statusCode), noRange: res.statusCode === 200 });
+        return fail(res.statusCode === 200 ? '线路不支持分段下载' : ('HTTP ' + res.statusCode), { noRange: res.statusCode === 200 });
       }
       const cr = String(res.headers['content-range'] || '');
       const m = cr.match(/bytes\s+(\d+)-(\d+)\//i);
       if (m && (parseInt(m[1], 10) !== start || parseInt(m[2], 10) !== end)) {
         res.resume();
-        return done({ ok: false, error: '分段范围不匹配', noRange: true });
+        return fail('分段范围不匹配', { noRange: true });
       }
-      if (typeof onBytes === 'function') onBytes(0);
-      res.on('data', (c) => { got += c.length; bump(); if (typeof onBytes === 'function') onBytes(got); });
-      res.on('aborted', () => done({ ok: false, error: '连接被中断' }));
-      res.on('error', () => done({ ok: false, error: '下载流中断' }));
-      res.on('close', () => { if (!res.complete) done({ ok: false, error: '连接被中断' }); });
-      res.pipe(f);
-      f.on('finish', () => f.close(() => {
-        if (got !== want) return done({ ok: false, error: '分段大小不符（' + got + '/' + want + '）' });
-        done({ ok: true, size: got });
-      }));
-    }, (m) => done({ ok: false, error: m }));
+      bump();
+      if (typeof onProgress === 'function') onProgress(initial);
+      res.on('data', (c) => { if (settled) return; got += c.length; bump(); if (typeof onProgress === 'function') onProgress(initial + got); });
+      res.on('aborted', () => fail('连接被中断'));
+      res.on('error', () => fail('下载流中断'));
+      res.on('close', () => { if (!res.complete) fail('连接被中断'); });
+      res.pipe(f, { end: false });
+      res.on('end', () => {
+        if (!res.complete) return;
+        if (got !== want) return fail('分段大小不符（' + got + '/' + want + '）');
+        finish({ ok: true });
+      });
+    }, (m) => fail(m));
+    if (req && req.on) req.on('error', () => { if (!settled) fail('网络连接失败'); });
   });
 }
 
-// 分 4～8 段并发拉取，单连接被限速时能明显提速；每段独立重试，分段线路不行就退回单连接
-async function downloadParallel (url, dest, onProgress, knownTotal) {
-  let total = knownTotal || 0;
+// 分 4 段并发拉取，分段支持断点续传；某条线路卡住时自动换下一条候选并保留已下载的字节
+async function downloadParallel (urls, dest, onProgress, knownTotal, onPick) {
+  const list = [];
+  for (const u of (Array.isArray(urls) ? urls : [urls])) if (u && list.indexOf(u) < 0) list.push(u);
+  if (!list.length) return { ok: false, error: '没有可用的下载地址', fallbackSingle: true };
+  let total = Number(knownTotal || 0);
   if (!total) {
-    const head = await probeSpeed(url, 65536, 8000);
-    total = head.total || 0;
-    if (!head.ok) return downloadTo(url, dest, onProgress);
+    for (const u of list.slice(0, 3)) {
+      const head = await probeSpeed(u, 65536, 8000);
+      if (head.ok && head.total) { total = head.total; break; }
+    }
   }
-  if (!total || total < 2 * 1024 * 1024) {
-    return downloadTo(url, dest, onProgress);
-  }
-  const threads = total > 64 * 1024 * 1024 ? 8 : 4;
+  if (!total || total < 2 * 1024 * 1024) return { ok: false, error: '文件大小未知或无需分段', fallbackSingle: true };
+  const threads = 4;
   const chunk = Math.ceil(total / threads);
   const states = [];
   for (let i = 0; i < threads; i++) {
     const start = i * chunk;
     const end = Math.min(total - 1, start + chunk - 1);
     if (start > end) break;
-    states.push({ part: dest + '.part' + i, start, end, got: 0 });
+    states.push({ part: dest + '.part' + i, start, end, need: end - start + 1, got: 0, done: false });
   }
+  const cleanParts = () => { for (const st of states) { try { fs.unlinkSync(st.part); } catch (e) {} } };
   const report = () => {
     if (typeof onProgress !== 'function') return;
-    let done = 0;
-    for (const st of states) done += st.got;
-    onProgress(Math.min(total, done), total);
+    let sum = 0;
+    for (const st of states) sum += st.got;
+    onProgress(Math.min(total, sum), total);
   };
-  const cleanParts = () => { for (const st of states) { try { fs.unlinkSync(st.part); } catch (e) {} } };
-  let noRange = false;
-  const runOne = async (st) => {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      if (noRange) return false;
-      st.got = 0;
-      const r = await rangeToFile(url, st.start, st.end, st.part, (n) => { st.got = n; report(); });
-      if (r.ok) return true;
-      if (r.noRange) { noRange = true; return false; }
-      // 小退避后重试；前面已下载的数据由 rangeToFile 清掉，从头再来这一段
-      await new Promise((res) => setTimeout(res, 500 * (attempt + 1)));
+  const stats = list.map((url) => ({ url, zero: 0, coolUntil: 0, noRange: false }));
+  const pref = 1;
+  const orderFor = (partIndex) => {
+    const first = partIndex % pref;
+    const order = [first];
+    if (pref > 1) order.push(1 - first);
+    for (let k = pref; k < stats.length; k++) order.push(k);
+    return order;
+  };
+  const pickStat = (order, attempts) => {
+    const now = Date.now();
+    for (let k = 0; k < order.length; k++) {
+      const s = stats[order[(attempts + k) % order.length]];
+      if (!s.noRange && s.coolUntil <= now) return s;
+    }
+    return null;
+  };
+  const runPart = async (st, partIndex) => {
+    const order = orderFor(partIndex);
+    const startedAt = Date.now();
+    let attempts = 0;
+    while (!st.done && attempts < 16 && Date.now() - startedAt < 15 * 60 * 1000) {
+      const stat = pickStat(order, attempts);
+      if (!stat) {
+        if (!stats.some((s) => !s.noRange)) return false;
+        // 所有线路都在冷却：等一会儿再试
+        await new Promise((r) => setTimeout(r, 1200));
+        continue;
+      }
+      attempts++;
+      let have = st.got;
+      try {
+        if (have > 0) {
+          const sz = fs.existsSync(st.part) ? fs.statSync(st.part).size : 0;
+          if (sz !== have) { have = 0; st.got = 0; try { fs.rmSync(st.part, { force: true }); } catch (e) {} }
+        }
+      } catch (e) { have = 0; st.got = 0; }
+      if (attempts === 1 && typeof onPick === 'function') onPick({ url: stat.url, kbps: 0 }, partIndex);
+      const r = await rangeToFile(stat.url, st.start + have, st.end, st.part, (n) => {
+        if (n > st.got) { st.got = Math.min(st.need, n); report(); }
+      }, { append: have > 0, have });
+      if (r.ok && r.got === st.need) {
+        st.got = st.need; st.done = true; stat.zero = 0; report();
+        return true;
+      }
+      if (r.noRange) { stat.noRange = true; continue; }
+      if ((r.got || 0) <= have) {
+        stat.zero++;
+        if (stat.zero >= 2) stat.coolUntil = Date.now() + 20000;
+      } else {
+        stat.zero = 0;
+        st.got = Math.min(st.need, r.got); report();
+      }
     }
     return false;
   };
-  const results = await Promise.all(states.map((st) => runOne(st)));
-  if (noRange || results.some((ok) => !ok)) {
+  const okAll = await Promise.all(states.map((st, i) => runPart(st, i)));
+  if (okAll.some((x) => !x)) {
     cleanParts();
-    // 分段不适用或不稳定：改用单连接整包下载（downloadTo 自带空闲超时和完整性校验）
-    return downloadTo(url, dest, onProgress);
+    return { ok: false, error: '分段下载多次重试仍未完成（镜像线路不稳定）', fallbackSingle: true };
   }
   // 拼接前核对每段字节数
   for (const st of states) {
     let sz = 0;
     try { sz = fs.statSync(st.part).size; } catch (e) {}
-    if (sz !== st.end - st.start + 1) {
+    if (sz !== st.need) {
       cleanParts();
-      return downloadTo(url, dest, onProgress);
+      return { ok: false, error: '分段文件不完整', fallbackSingle: true };
     }
   }
   const out = fs.createWriteStream(dest);
@@ -1074,23 +1141,31 @@ async function downloadParallel (url, dest, onProgress, knownTotal) {
   } catch (e) {
     try { out.destroy(); } catch (e2) {}
     cleanParts();
-    return { ok: false, error: (outErr && outErr.message) || e.message };
+    return { ok: false, error: (outErr && outErr.message) || e.message, fallbackSingle: true };
   }
   cleanParts();
   const size = fs.existsSync(dest) ? fs.statSync(dest).size : 0;
-  if (size !== total) return { ok: false, error: '下载大小不一致（' + size + '/' + total + '）' };
+  if (size !== total) return { ok: false, error: '下载大小不一致（' + size + '/' + total + '）', fallbackSingle: true };
   if (typeof onProgress === 'function') onProgress(size, total);
-  return { ok: true, size, total };
+  return { ok: true, size, total, used: list[0] };
 }
 
-// 镜像优先：测速挑最快，再并发下载；失败自动换下一个
+// 镜像优先：测速挑最快，失败自动换下一个；大文件走多源分段池，小文件/不支持分段时退回单连接
 async function downloadBest (candidates, dest, onProgress, onPick) {
-  const ranked = await rankCandidates(candidates);
-  let lastErr = '';
-  for (let i = 0; i < ranked.length; i++) {
-    if (typeof onPick === 'function') onPick(ranked[i], i);
-    const dl = await downloadParallel(ranked[i].url, dest, onProgress, ranked[i].total);
-    if (dl.ok) return { ok: true, used: ranked[i].url, speed: ranked[i].kbps };
+  const list = [];
+  for (const u of candidates) if (u && list.indexOf(u) < 0) list.push(u);
+  const ranked = await rankCandidates(list);
+  if (typeof onPick === 'function' && ranked.length) onPick(ranked[0], 0);
+  const urls = ranked.map((x) => x.url);
+  const totalHit = ranked.find((x) => x.total > 0);
+  const par = await downloadParallel(urls, dest, onProgress, totalHit ? totalHit.total : 0);
+  if (par.ok) return { ok: true, used: par.used || urls[0], speed: (ranked[0] && ranked[0].kbps) || 0 };
+  let lastErr = par.error || '';
+  const singles = urls.slice(0, 3);
+  for (let i = 0; i < singles.length; i++) {
+    if (typeof onPick === 'function') onPick({ url: singles[i], kbps: (ranked[i] && ranked[i].kbps) || 0 }, i);
+    const dl = await downloadTo(singles[i], dest, onProgress);
+    if (dl.ok) return { ok: true, used: singles[i], speed: (ranked[i] && ranked[i].kbps) || 0 };
     lastErr = dl.error;
   }
   return { ok: false, error: lastErr || '全部下载源都失败' };
@@ -2229,7 +2304,8 @@ async function waitInstallComplete (root, exeName, timeoutMs) {
 function installerPayloadOk (dir, info) {
   try {
     if (!fs.existsSync(dir)) return false;
-    if (info && info.exe && !fs.existsSync(path.join(dir, info.exe))) return false;
+    const exeName = info && info.exe ? path.basename(String(info.exe)) : '';
+    if (exeName && !fs.existsSync(path.join(dir, exeName))) return false;
     // 只有当前内置副本本身就是 Electron 程序时，才要求那几个运行文件
     const electron = info && info.dir && fs.existsSync(path.join(info.dir, 'resources.pak'));
     if (electron) {
@@ -2345,6 +2421,15 @@ async function applyModuleUpdate (key, zipPath) {
       const lr = await readFeed(info.feed);
       if (lr.ok && lr.data) spec = lr.data;
     } catch (e) {}
+    if (kind === 'installer') {
+      // 本地安装包没有随包清单，用 GitHub 最新版本号兜底，避免把版本号写回旧值
+      try {
+        const fr = await checkModuleUpdate(key);
+        if (fr && fr.ok && fr.latest && cmpVersion(String(fr.latest), String((spec && spec.version) || '')) > 0) {
+          spec = Object.assign({}, spec, { version: fr.latest });
+        }
+      } catch (e) {}
+    }
   }
   // tar.gz / 7z 等其他压缩格式统一按压缩包走 7-Zip 解包
   if (kind !== 'exe' && kind !== 'installer') kind = 'zip';
@@ -2367,7 +2452,10 @@ async function applyModuleUpdate (key, zipPath) {
     if (zipPath) {
       fs.copyFileSync(zipPath, file);
     } else {
-      const prefixes = (Array.isArray(spec.mirrorPrefixes) && spec.mirrorPrefixes.length) ? spec.mirrorPrefixes.slice() : DEFAULT_MIRRORS.slice();
+      const prefixes = [];
+      for (const pre of DEFAULT_MIRRORS.concat(Array.isArray(spec.mirrorPrefixes) ? spec.mirrorPrefixes : [])) {
+        if (pre && prefixes.indexOf(pre) < 0) prefixes.push(pre);
+      }
       const candidates = [];
       for (const pre of prefixes) if (pre) candidates.push(String(pre) + spec.url);
       candidates.push(spec.url);
@@ -2860,6 +2948,33 @@ ipcMain.handle('win:close', () => { if (win) win.close(); });
 ipcMain.handle('win:isMaximized', () => (win ? win.isMaximized() : false));
 ipcMain.handle('app:quitAll', () => { quitEverything(); });
 
+/* 启动时清理上次异常退出 / 更新残留：旧版本备份目录与超过 2 小时的临时目录 */
+function cleanupLeftovers () {
+  try {
+    for (const n of fs.readdirSync(os.tmpdir())) {
+      if (!/^arca-(mod|install|update|gh|node-x|dotnet|vc)-/.test(n)) continue;
+      const p = path.join(os.tmpdir(), n);
+      try {
+        const st = fs.statSync(p);
+        if (Date.now() - st.mtimeMs < 2 * 3600 * 1000) continue;
+        fs.rmSync(p, { recursive: true, force: true });
+      } catch (e) {}
+    }
+  } catch (e) {}
+  try {
+    for (const key of Object.keys(VENDOR_BY_KEY)) {
+      const dir = VENDOR_BY_KEY[key].dir;
+      const parent = path.dirname(dir);
+      const base = path.basename(dir);
+      for (const n of fs.readdirSync(parent)) {
+        if (!(n.startsWith(base + '.old-') || n.startsWith(base + '.new-'))) continue;
+        const p = path.join(parent, n);
+        try { if (fs.statSync(p).isDirectory()) fs.rmSync(p, { recursive: true, force: true }); } catch (e) {}
+      }
+    }
+  } catch (e) {}
+}
+
 /* ---------- 生命周期 ---------- */
 
 function quitEverything () {
@@ -2920,6 +3035,9 @@ if (!app.requestSingleInstanceLock()) {
 
     // 启动先测 GitHub 连通性：挑出最快的镜像，慢就直接走镜像
     setTimeout(() => { probeGithubSpeed().catch(() => {}); }, 1800);
+
+    // 清理上次更新 / 异常退出留下的临时目录与旧版本备份
+    setTimeout(() => { try { cleanupLeftovers(); } catch (e) {} }, 4000);
 
     // 内置程序的自动检查（启动 10 秒后 + 每 6 小时）
     startModuleAutoCheck();
