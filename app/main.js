@@ -662,7 +662,8 @@ async function enrichModuleAbout (key) {
 function cmpVersion (a, b) {
   const pa = String(a || '0').split('.').map((n) => parseInt(n, 10) || 0);
   const pb = String(b || '0').split('.').map((n) => parseInt(n, 10) || 0);
-  for (let i = 0; i < 3; i++) {
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i++) {
     if ((pa[i] || 0) > (pb[i] || 0)) return 1;
     if ((pa[i] || 0) < (pb[i] || 0)) return -1;
   }
