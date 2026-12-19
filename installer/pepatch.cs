@@ -195,7 +195,7 @@ static class PePatch
         }
 
         // 版本信息
-        byte[] ver = BuildVersion("ARCA", "ARCA", "草履虫", "1.3.7");
+        byte[] ver = BuildVersion("ARCA", "ARCA", "草履虫", "1.3.9");
         if (!UpdateResource(h, RT_VERSION, new IntPtr(1), 1033, ver, ver.Length))
             Console.WriteLine("version write fail " + Marshal.GetLastWin32Error());
 
