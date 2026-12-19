@@ -289,20 +289,20 @@ footer{border-top:1px solid var(--line);padding:54px 0 40px;margin-top:40px}
 <section class="hero">
   <div class="wrap hero-grid">
     <div>
-      <span class="eyebrow reveal">WINDOWS · ALL-IN-ONE SHELL · v1.3.8</span>
+      <span class="eyebrow reveal">WINDOWS · ALL-IN-ONE SHELL · v1.3.9</span>
       <h1 class="reveal">ARCA</h1>
       <div class="sub-en reveal">EVERYTHING IN ONE WINDOW</div>
       <p class="lead reveal">一个克制到近乎偏执的 Windows 工具外壳。把要用的工具统统收进同一个窗口——统一启动、统一状态、统一更新；默认什么都不预装，点一下才从 GitHub 按需下载，干净、透明、随时可删。</p>
       <div class="hero-actions reveal">
         <a class="btn primary" id="heroDownload" href="https://github.com/Philip1145/ARCA/releases/latest" target="_blank" rel="noopener">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
-          下载 ARCA v1.3.8
+          下载 ARCA v1.3.9
         </a>
         <a class="btn ghost" href="https://github.com/Philip1145/ARCA" target="_blank" rel="noopener">
           <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .8a11.2 11.2 0 0 0-3.54 21.83c.56.1.77-.24.77-.54v-1.9c-3.12.68-3.78-1.5-3.78-1.5-.51-1.3-1.25-1.64-1.25-1.64-1.02-.7.08-.69.08-.69 1.13.08 1.72 1.16 1.72 1.16 1 1.72 2.63 1.22 3.27.93.1-.73.39-1.22.71-1.5-2.49-.28-5.11-1.25-5.11-5.55 0-1.23.44-2.23 1.16-3.02-.12-.28-.5-1.43.11-2.98 0 0 .94-.3 3.08 1.15a10.7 10.7 0 0 1 5.6 0c2.14-1.45 3.08-1.15 3.08-1.15.61 1.55.23 2.7.11 2.98.72.79 1.16 1.79 1.16 3.02 0 4.31-2.63 5.26-5.13 5.54.4.35.76 1.03.76 2.08v3.08c0 .3.2.65.78.54A11.2 11.2 0 0 0 12 .8Z"/></svg>
           查看源码
         </a>
-        <span class="ver-chip"><i></i>最新版本 v1.3.8 · 2026-12-19</span>
+        <span class="ver-chip"><i></i>最新版本 v1.3.9 · 2026-12-19</span>
       </div>
       <div class="hero-meta reveal">
         <div><b>∞</b><span>GitHub Repos</span></div>
@@ -348,7 +348,7 @@ footer{border-top:1px solid var(--line);padding:54px 0 40px;margin-top:40px}
         <p>启动 6 秒后自动查询 GitHub Releases，之后每 6 小时复查一次。发现新版本时，左侧「设置」旁会亮起一枚脉动的小箭头，点进设置即可一键下载更新包并自动重启。</p>
         <div class="arrow-demo">
           <span class="nav-pill">设置 <span class="pulse-arrow">↑</span></span>
-          <span style="font-family:var(--mono);font-size:10px;color:var(--muted);letter-spacing:.1em">v1.3.8 AVAILABLE</span>
+          <span style="font-family:var(--mono);font-size:10px;color:var(--muted);letter-spacing:.1em">v1.3.9 AVAILABLE</span>
         </div>
       </div>
 
@@ -356,11 +356,11 @@ footer{border-top:1px solid var(--line);padding:54px 0 40px;margin-top:40px}
         <span class="num">02 / RESILIENT</span>
         <div class="ico" style="background:rgba(217,181,108,.13);border-color:rgba(217,181,108,.3);color:var(--gold)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.09 12.97a1 1 0 0 0 .77 1.63H11l-1 7.4 8.91-10.97a1 1 0 0 0-.77-1.63H13l1-7.4Z"/></svg></div>
         <h3>分段并发下载 + 自动重试</h3>
-        <p>大文件自动分 4～8 段并发拉取，每段独立重试三次、空闲超时自动中断；线路不支持 Range 或反复失败时无缝回退单连接整包下载，再用大小校验兜底。</p>
+        <p>大文件自动分 4 段并发拉取，15 秒没有新数据就自动换下一条镜像并断点续传；线路不支持 Range 或反复失败时无缝回退单连接整包下载，再用大小校验兜底。</p>
         <div class="term">
-          <div><span class="g">▸</span> probe 镜像 3 条 · 选最快 <span class="k">gh-proxy</span> 6.4 MB/s</div>
-          <div><span class="g">▸</span> 8 段并发 · part3 中断 → 重试 #2 <span class="k">OK</span></div>
-          <div><span class="g">▸</span> 校验 179,648,491 / 179,648,491 <span class="g">✓</span></div>
+          <div><span class="g">▸</span> probe 镜像 5 条 · 选最快 <span class="k">hk.gh-proxy</span> 15 MB/s</div>
+          <div><span class="g">▸</span> 4 段并发 · part0 超时 → 切换镜像续传 <span class="k">OK</span></div>
+          <div><span class="g">▸</span> 校验 249,295,691 / 249,295,691 <span class="g">✓</span></div>
           <div><span class="m">▸</span> 替换内置副本 · 正在运行的程序自动关闭</div>
         </div>
       </div>
@@ -410,10 +410,23 @@ footer{border-top:1px solid var(--line);padding:54px 0 40px;margin-top:40px}
     </div>
     <div class="timeline">
       <div class="tl-item latest reveal">
+        <div class="v">v1.3.9</div>
+        <div>
+          <h3>把「更新」这件事真正修好</h3>
+          <div class="date">2026-12-19 · LATEST</div>
+          <ul>
+            <li>重写大文件下载引擎：多源池 4 段并发、断点续传、15 秒空闲超时自动切换镜像，优先使用高速镜像；Folia 249 MB 安装包更新实测约 35 秒完成。</li>
+            <li>修复 Folia 等安装器类更新最后一步误报「安装包产出的文件不完整」：修正校验逻辑对内置 exe 完整路径的误判，解包完成后可正确替换到新版。</li>
+            <li>修复更新成功后可更新标记不消失、版本号写错的问题；本地导入安装包同样会同步最新版本号。</li>
+            <li>启动后自动清理超过 2 小时的更新临时目录与旧版本备份，不再堆积残留。</li>
+          </ul>
+        </div>
+      </div>
+      <div class="tl-item reveal">
         <div class="v">v1.3.8</div>
         <div>
           <h3>更新链路的彻底翻修</h3>
-          <div class="date">2026-12-19 · LATEST</div>
+          <div class="date">2026-12-19</div>
           <ul>
             <li>修复推荐工具在线更新卡住 / 失败：分段下载支持自动重试、空闲超时与分段大小校验，Range 不受支持时自动回退单连接整包下载。</li>
             <li>更新前自动检测并关闭正在运行的程序，替换不再因文件占用失败；失败时自动清理临时目录，不再堆积几百 MB 的残留文件。</li>
@@ -471,12 +484,12 @@ footer{border-top:1px solid var(--line);padding:54px 0 40px;margin-top:40px}
     </div>
     <div class="download">
       <div class="dl-main reveal">
-        <h3>ARCA v1.3.8</h3>
+        <h3>ARCA v1.3.9</h3>
         <p>完整安装包 · 内置 Electron 运行时 · 约 95 MB · 2026-12-19 发布</p>
         <div class="dl-actions">
-          <a class="btn primary" id="mainDownload" href="https://github.com/Philip1145/ARCA/releases/download/v1.3.8/ARCA-Setup-1.3.8.exe">
+          <a class="btn primary" id="mainDownload" href="https://github.com/Philip1145/ARCA/releases/download/v1.3.9/ARCA-Setup-1.3.9.exe">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
-            下载 ARCA-Setup-1.3.8.exe
+            下载 ARCA-Setup-1.3.9.exe
           </a>
           <a class="btn ghost" href="https://github.com/Philip1145/ARCA/releases" target="_blank" rel="noopener">全部发布版本</a>
         </div>
@@ -488,8 +501,8 @@ footer{border-top:1px solid var(--line);padding:54px 0 40px;margin-top:40px}
       <div class="dl-side">
         <div class="dl-card reveal">
           <h4>旧版应用一键更新包 <em>ARCA-APP</em></h4>
-          <p>已经装过 ARCA 1.3.7？可以直接在客户端「设置 → 检查更新 → 立即更新」，客户端会自动下载这个包、替换源码目录并重启。</p>
-          <a href="https://github.com/Philip1145/ARCA/releases/download/v1.3.8/ARCA-app-1.3.8.zip">ARCA-app-1.3.8.zip · 1.2 MB</a>
+          <p>已经装过 ARCA 1.3.8？可以直接在客户端「设置 → 检查更新 → 立即更新」，客户端会自动下载这个包、替换源码目录并重启。</p>
+          <a href="https://github.com/Philip1145/ARCA/releases/download/v1.3.9/ARCA-app-1.3.9.zip">ARCA-app-1.3.9.zip · 1.2 MB</a>
         </div>
         <div class="dl-card reveal">
           <h4>源码仓库 <em>MIT</em></h4>
