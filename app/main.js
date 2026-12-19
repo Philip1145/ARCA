@@ -72,7 +72,7 @@ const DEFAULTS = {
   think: { apiKey: '', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
   lang: '',
   net: { at: '', best: '', results: [] },
-  update: { feed: UPDATE_FEED_DEFAULT, autoCheck: true, lastCheck: '', lastVersion: '' }
+  update: { feed: UPDATE_FEED_DEFAULT, autoCheck: true, lastCheck: '', lastVersion: '', latest: '', hasUpdate: false, notes: '', url: '', error: '' }
 };
 
 let config = loadConfig();
@@ -336,7 +336,7 @@ async function buildState () {
   }
 
   return {
-    app: { name: 'ARCA', code: 'ALL IN ONE', version: app.getVersion(), runtime: APP_ROOT },
+    app: { name: 'ARCA', code: 'ALL IN ONE', version: app.getVersion(), runtime: APP_ROOT, updateHasUpdate: !!config.update.hasUpdate, updateLatest: String(config.update.latest || '') },
     modules,
     video: {
       url: `http://${config.video.host}:${config.video.port}`,
@@ -350,7 +350,12 @@ async function buildState () {
       feed: config.update.feed,
       autoCheck: config.update.autoCheck,
       lastCheck: config.update.lastCheck,
-      lastVersion: config.update.lastVersion
+      lastVersion: config.update.lastVersion,
+      latest: config.update.latest,
+      hasUpdate: !!config.update.hasUpdate,
+      notes: config.update.notes || '',
+      url: config.update.url || '',
+      error: config.update.error || ''
     },
     think: { lines: thinkLog.slice(-60), config: config.think },
     lang: effectiveLang(),
@@ -730,25 +735,61 @@ function readFeed (feed) {  return new Promise((resolve) => {
   });
 }
 
+/* ---------- 本体更新：以 GitHub Releases 为准 ---------- */
+const ARCA_REPO = 'Philip1145/ARCA';
+const ARCA_APP_ASSET_RE = /^ARCA-app-.*\.zip$/i;
+
+async function fetchArcaRelease () {
+  // 1) GitHub REST API
+  const r = await readFeed('https://api.github.com/repos/' + ARCA_REPO + '/releases/latest');
+  if (r.ok && r.data && (r.data.tag_name || r.data.name)) {
+    const tag = cleanVer(r.data.tag_name || r.data.name || '');
+    const assets = Array.isArray(r.data.assets) ? r.data.assets : [];
+    const hit = assets.find((a) => ARCA_APP_ASSET_RE.test(String((a && a.name) || '')));
+    let url = hit ? String(hit.browser_download_url || '') : '';
+    if (!url && tag) url = 'https://github.com/' + ARCA_REPO + '/releases/download/v' + tag + '/ARCA-app-' + tag + '.zip';
+    return { ok: true, source: 'api', version: tag, notes: String(r.data.body || '').trim().slice(0, 300), url };
+  }
+  // 2) API 限流/不通时改读 GitHub 发布页
+  const h = await githubHtmlRelease(ARCA_REPO);
+  if (h.ok) {
+    const tag = cleanVer(h.version || '');
+    const hit = (h.assets || []).find((a) => ARCA_APP_ASSET_RE.test(String((a && a.name) || '')));
+    const url = hit ? String(hit.browser_download_url || '') : (tag ? 'https://github.com/' + ARCA_REPO + '/releases/download/v' + tag + '/ARCA-app-' + tag + '.zip' : '');
+    return { ok: true, source: 'html', version: tag, notes: '', url };
+  }
+  return { ok: false, error: (r.error || h.error || '无法连接 GitHub') };
+}
+
 async function checkUpdate () {
   const current = app.getVersion();
-  const r = await readFeed(config.update.feed);
   config.update.lastCheck = new Date().toISOString();
-  if (!r.ok) { saveConfig(); return { ok: false, error: r.error, current }; }
-  const d = r.data || {};
-  const latest = String(d.version || '');
-  if (!latest) { saveConfig(); return { ok: false, error: '清单里没有 version 字段', current }; }
+  const rel = await fetchArcaRelease();
+  if (!rel.ok || !rel.version) {
+    config.update.error = (rel && rel.error) || '检查更新失败';
+    saveConfig();
+    pushState();
+    return { ok: false, error: config.update.error, current };
+  }
+  const latest = String(rel.version || '');
   const hasUpdate = cmpVersion(latest, current) > 0;
+  config.update.latest = latest;
+  config.update.hasUpdate = hasUpdate;
+  config.update.notes = String(rel.notes || '');
+  config.update.url = String(rel.url || '');
+  config.update.error = '';
   config.update.lastVersion = latest;
   saveConfig();
+  pushState();
   return {
     ok: true,
     current,
     latest,
     hasUpdate,
-    notes: String(d.notes || ''),
-    url: String(d.url || ''),
-    mirrors: Array.isArray(d.mirrors) ? d.mirrors.map(String) : [],
+    notes: config.update.notes,
+    url: config.update.url,
+    mirrors: (Array.isArray(config.update.mirrors) && config.update.mirrors.length) ? config.update.mirrors.map(String) : DEFAULT_MIRRORS.slice(),
+    source: rel.source,
     fetchedAt: config.update.lastCheck
   };
 }
@@ -824,11 +865,26 @@ function downloadTo (url, dest, onProgress) {
       try { fs.copyFileSync(url, dest); resolve({ ok: true }); } catch (e) { resolve({ ok: false, error: e.message }); }
       return;
     }
-    let settled = false;
-    const done = (o) => { if (!settled) { settled = true; resolve(o); } };
-    let got = 0, lastTick = 0;
+    let settled = false, got = 0, lastTick = 0, f = null, idleTimer = null, resRef = null;
+    const done = (o) => {
+      if (settled) return;
+      settled = true;
+      if (idleTimer) clearTimeout(idleTimer);
+      try { if (resRef) resRef.destroy(); } catch (e) {}
+      try { if (f) f.destroy(); } catch (e) {}
+      if (!o.ok) { try { fs.rmSync(dest, { force: true }); } catch (e) {} }
+      resolve(o);
+    };
+    const bump = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => done({ ok: false, error: '下载超时（30 秒没有新数据）' }), 30000);
+    };
+    bump();
+    let started = false;
     const req = followGet(url, null, 0, (res) => {
+      resRef = res;
       if (res.statusCode !== 200) { res.resume(); return done({ ok: false, error: '下载失败 ' + res.statusCode }); }
+      started = true;
       const total = parseInt(res.headers['content-length'] || '0', 10) || 0;
       const tick = (force) => {
         if (typeof onProgress !== 'function') return;
@@ -837,13 +893,22 @@ function downloadTo (url, dest, onProgress) {
         lastTick = now;
         onProgress(got, total);
       };
-      res.on('data', (c) => { got += c.length; tick(false); });
-      const f = fs.createWriteStream(dest);
-      res.pipe(f);
-      f.on('finish', () => f.close(() => { tick(true); done({ ok: true, size: got, total }); }));
+      f = fs.createWriteStream(dest);
       f.on('error', (e) => done({ ok: false, error: e.message }));
+      res.on('data', (c) => { got += c.length; bump(); tick(false); });
+      res.on('aborted', () => done({ ok: false, error: '连接被中断' }));
+      res.on('error', () => done({ ok: false, error: '下载流中断' }));
+      res.on('close', () => { if (!res.complete) done({ ok: false, error: '连接被中断' }); });
+      res.pipe(f);
+      f.on('finish', () => f.close(() => {
+        tick(true);
+        if (total && got !== total) return done({ ok: false, error: '下载不完整（' + got + '/' + total + '）' });
+        done({ ok: true, size: got, total });
+      }));
     }, (m) => done({ ok: false, error: m }));
-    if (req && req.setTimeout) req.setTimeout(30000, () => { req.destroy(); done({ ok: false, error: '下载超时' }); });
+    // 超时由 bump 的空闲计时器统一处理（跟着重定向后的真实数据流走）
+    if (req && req.on) req.on('error', () => { if (!settled) done({ ok: false, error: '网络连接失败' }); });
+    setTimeout(() => { if (!settled && !started) done({ ok: false, error: '连接超时' }); }, 30000);
   });
 }
 
@@ -891,22 +956,53 @@ async function rankCandidates (list) {
 
 function rangeToFile (url, start, end, dest, onBytes) {
   return new Promise((resolve) => {
-    let settled = false, got = 0, req;
-    const done = (o) => { if (!settled) { settled = true; resolve(o); } };
-    const f = fs.createWriteStream(dest);
-    req = followGet(url, { Range: 'bytes=' + start + '-' + end }, 0, (res) => {
-      if (res.statusCode !== 206 && res.statusCode !== 200) { res.resume(); done({ ok: false, error: 'HTTP ' + res.statusCode }); return; }
-      res.on('data', (c) => { got += c.length; onBytes(c.length); });
+    const want = end - start + 1;
+    let settled = false, got = 0, f = null, idleTimer = null, resRef = null;
+    const done = (o) => {
+      if (settled) return;
+      settled = true;
+      if (idleTimer) clearTimeout(idleTimer);
+      try { if (resRef) resRef.destroy(); } catch (e) {}
+      try { if (f) f.destroy(); } catch (e) {}
+      if (!o.ok) { try { fs.rmSync(dest, { force: true }); } catch (e) {} }
+      resolve(o);
+    };
+    const bump = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => done({ ok: false, error: '分段超时（20 秒没有新数据）' }), 20000);
+    };
+    try { fs.rmSync(dest, { force: true }); } catch (e) {}
+    f = fs.createWriteStream(dest);
+    f.on('error', (e) => done({ ok: false, error: e.message }));
+    bump();
+    followGet(url, { Range: 'bytes=' + start + '-' + end }, 0, (res) => {
+      resRef = res;
+      // 分段请求必须拿到 206；返回 200 说明这条线路忽略了 Range，不能当分段用
+      if (res.statusCode !== 206) {
+        res.resume();
+        return done({ ok: false, error: res.statusCode === 200 ? '线路不支持分段下载' : ('HTTP ' + res.statusCode), noRange: res.statusCode === 200 });
+      }
+      const cr = String(res.headers['content-range'] || '');
+      const m = cr.match(/bytes\s+(\d+)-(\d+)\//i);
+      if (m && (parseInt(m[1], 10) !== start || parseInt(m[2], 10) !== end)) {
+        res.resume();
+        return done({ ok: false, error: '分段范围不匹配', noRange: true });
+      }
+      if (typeof onBytes === 'function') onBytes(0);
+      res.on('data', (c) => { got += c.length; bump(); if (typeof onBytes === 'function') onBytes(got); });
+      res.on('aborted', () => done({ ok: false, error: '连接被中断' }));
+      res.on('error', () => done({ ok: false, error: '下载流中断' }));
+      res.on('close', () => { if (!res.complete) done({ ok: false, error: '连接被中断' }); });
       res.pipe(f);
-      f.on('finish', () => f.close(() => done({ ok: got > 0, size: got })));
-      f.on('error', (e) => done({ ok: false, error: e.message }));
-      res.on('error', () => done({ ok: false, error: 'stream' }));
+      f.on('finish', () => f.close(() => {
+        if (got !== want) return done({ ok: false, error: '分段大小不符（' + got + '/' + want + '）' });
+        done({ ok: true, size: got });
+      }));
     }, (m) => done({ ok: false, error: m }));
-    if (req && req.setTimeout) req.setTimeout(20000, () => { req.destroy(); done({ ok: false, error: '分段超时' }); });
   });
 }
 
-// 分 4～8 段并发拉取，单连接被限速时能明显提速
+// 分 4～8 段并发拉取，单连接被限速时能明显提速；每段独立重试，分段线路不行就退回单连接
 async function downloadParallel (url, dest, onProgress, knownTotal) {
   let total = knownTotal || 0;
   if (!total) {
@@ -917,39 +1013,69 @@ async function downloadParallel (url, dest, onProgress, knownTotal) {
   if (!total || total < 2 * 1024 * 1024) {
     return downloadTo(url, dest, onProgress);
   }
-  const threads = total > 100 * 1024 * 1024 ? 8 : 4;
+  const threads = total > 64 * 1024 * 1024 ? 8 : 4;
   const chunk = Math.ceil(total / threads);
-  let done = 0;
-  const parts = [];
-  const tasks = [];
+  const states = [];
   for (let i = 0; i < threads; i++) {
     const start = i * chunk;
     const end = Math.min(total - 1, start + chunk - 1);
     if (start > end) break;
-    const part = dest + '.part' + i;
-    parts.push(part);
-    tasks.push(rangeToFile(url, start, end, part, (n) => {
-      done += n;
-      if (typeof onProgress === 'function') onProgress(done, total);
-    }));
+    states.push({ part: dest + '.part' + i, start, end, got: 0 });
   }
-  const results = await Promise.all(tasks);
-  const bad = results.find((r) => !r.ok);
-  if (bad) {
-    for (const p of parts) { try { fs.unlinkSync(p); } catch (e) {} }
-    return { ok: false, error: bad.error || '分段下载失败' };
+  const report = () => {
+    if (typeof onProgress !== 'function') return;
+    let done = 0;
+    for (const st of states) done += st.got;
+    onProgress(Math.min(total, done), total);
+  };
+  const cleanParts = () => { for (const st of states) { try { fs.unlinkSync(st.part); } catch (e) {} } };
+  let noRange = false;
+  const runOne = async (st) => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (noRange) return false;
+      st.got = 0;
+      const r = await rangeToFile(url, st.start, st.end, st.part, (n) => { st.got = n; report(); });
+      if (r.ok) return true;
+      if (r.noRange) { noRange = true; return false; }
+      // 小退避后重试；前面已下载的数据由 rangeToFile 清掉，从头再来这一段
+      await new Promise((res) => setTimeout(res, 500 * (attempt + 1)));
+    }
+    return false;
+  };
+  const results = await Promise.all(states.map((st) => runOne(st)));
+  if (noRange || results.some((ok) => !ok)) {
+    cleanParts();
+    // 分段不适用或不稳定：改用单连接整包下载（downloadTo 自带空闲超时和完整性校验）
+    return downloadTo(url, dest, onProgress);
+  }
+  // 拼接前核对每段字节数
+  for (const st of states) {
+    let sz = 0;
+    try { sz = fs.statSync(st.part).size; } catch (e) {}
+    if (sz !== st.end - st.start + 1) {
+      cleanParts();
+      return downloadTo(url, dest, onProgress);
+    }
   }
   const out = fs.createWriteStream(dest);
-  for (const p of parts) {
-    await new Promise((res2, rej2) => {
-      const rd = fs.createReadStream(p);
-      rd.on('error', rej2);
-      rd.on('end', res2);
-      rd.pipe(out, { end: false });
-    });
-    try { fs.unlinkSync(p); } catch (e) {}
+  let outErr = null;
+  out.on('error', (e) => { outErr = e; });
+  try {
+    for (const st of states) {
+      await new Promise((res2, rej2) => {
+        const rd = fs.createReadStream(st.part);
+        rd.on('error', rej2);
+        rd.on('end', res2);
+        rd.pipe(out, { end: false });
+      });
+    }
+    await new Promise((res3, rej3) => { out.on('error', rej3); out.end(res3); });
+  } catch (e) {
+    try { out.destroy(); } catch (e2) {}
+    cleanParts();
+    return { ok: false, error: (outErr && outErr.message) || e.message };
   }
-  await new Promise((res3) => out.end(res3));
+  cleanParts();
   const size = fs.existsSync(dest) ? fs.statSync(dest).size : 0;
   if (size !== total) return { ok: false, error: '下载大小不一致（' + size + '/' + total + '）' };
   if (typeof onProgress === 'function') onProgress(size, total);
@@ -1051,10 +1177,12 @@ async function applyUpdate () {
 
     saveConfig();
     if (win) win.webContents.send('update:status', { phase: 'done', version: r.latest });
+    try { fs.rmSync(work, { recursive: true, force: true }); } catch (e) {}
     setTimeout(() => { app.relaunch(); app.exit(0); }, 1200);
     return { ok: true, version: r.latest, backup };
   } catch (e) {
     updating = false;
+    try { fs.rmSync(work, { recursive: true, force: true }); } catch (e2) {}
     return { ok: false, error: e.message };
   }
 }
@@ -1128,9 +1256,15 @@ async function checkModuleUpdate (key) {
   let source = 'manifest';
   if (spec.api) {
     const a = await readFeed(String(spec.api));
-    if (a.ok && a.data) {
-      const tag = cleanVer(a.data.tag_name || a.data.name);
-      const au = pickAssetUrl(a.data.assets, spec.assetMatch);
+    let data = (a.ok && a.data) ? a.data : null;
+    if (!data) {
+      // GitHub API 限流 / 403 时改读发布页
+      const h = await githubHtmlRelease(String(spec.repo || ''));
+      if (h.ok) data = { tag_name: 'v' + h.version, assets: h.assets || [] };
+    }
+    if (data) {
+      const tag = cleanVer(data.tag_name || data.name);
+      const au = pickAssetUrl(data.assets, spec.assetMatch);
       if (tag) { latest = tag; source = 'github'; }
       if (au) url = au;
     }
@@ -1223,6 +1357,7 @@ function fmtMB (n) {
 async function resolveRelease (spec) {
   const api = 'https://api.github.com/repos/' + spec.repo + '/releases/latest';
   const r = await readFeed(api);
+  let apiError = r.error || '';
   if (r.ok && r.data) {
     const data = r.data;
     const version = cleanVer(data.tag_name || data.name || '');
@@ -1237,15 +1372,29 @@ async function resolveRelease (spec) {
     if (hit) {
       return { ok: true, version: version || '', name: hit.name, size: Number(hit.size || 0), url: String(hit.browser_download_url || '') };
     }
-    return { ok: false, error: '最新发布里没有匹配 ' + spec.assetRe + ' 的资产' };
+    apiError = '最新发布里没有匹配 ' + spec.assetRe + ' 的资产';
   }
-  // GitHub API 不通时退回随包的模块清单
+  // GitHub API 不通/限流时改读发布页
+  try {
+    const h = await githubHtmlRelease(spec.repo);
+    if (h.ok) {
+      const assets = Array.isArray(h.assets) ? h.assets : [];
+      let hit = null;
+      try {
+        const re = new RegExp(spec.assetRe, 'i');
+        hit = assets.find((a) => re.test(String((a && a.name) || ''))) || null;
+      } catch (e) { hit = null; }
+      if (!hit) hit = assets.find((a) => /\.zip$/i.test(a.name)) || assets.find((a) => /\.exe$/i.test(a.name)) || null;
+      if (hit) return { ok: true, version: h.version || '', name: hit.name, size: 0, url: String(hit.browser_download_url || ''), fallback: 'html' };
+    }
+  } catch (e) {}
+  // 再退回随包的模块清单
   const local = path.join(MODULE_FEED_DIR, spec.slug + '.json');
   try {
     const d = JSON.parse(fs.readFileSync(local, 'utf8'));
     if (d && d.url) return { ok: true, version: cleanVer(d.version || ''), name: path.basename(String(d.url)), size: 0, url: String(d.url), fallback: true };
   } catch (e) {}
-  return { ok: false, error: '读不到 GitHub 发布信息：' + (r.error || '未知错误') };
+  return { ok: false, error: '读不到 GitHub 发布信息：' + (apiError || '未知错误') };
 }
 
 function findServerDir (root, depth) {
@@ -1342,6 +1491,10 @@ async function installModule (key) {
     think('开始安装 ' + spec.en + '（来自 github.com/' + spec.repo + '）', 'step');
     const rel = await resolveRelease(spec);
     if (!rel.ok) throw new Error(rel.error);
+    const b = VENDOR_BY_KEY[key];
+    const wasRunning = spec.kind === 'server'
+      ? !!(server || await portOpen(config.video.host, config.video.port))
+      : await tasklistHas(spec.exe);
     set({ version: rel.version, total: rel.size, assetName: rel.name, line: '准备下载 ' + rel.name });
     think('[' + spec.en + '] 最新版 ' + (rel.version || '?') + ' · ' + rel.name + (rel.size ? ' · ' + fmtMB(rel.size) : ''));
 
@@ -1377,6 +1530,7 @@ async function installModule (key) {
         set({ phase: 'env', pct: total ? Math.min(97, Math.round((got / total) * 100)) : 50, line: 'Node 运行时 ' + fmtMB(got) + (total ? ' / ' + fmtMB(total) : '') });
       });
       if (!node.ok) throw new Error(node.error);
+      if (server) { try { stopVideo(); } catch (e) {} await new Promise((r) => setTimeout(r, 500)); }
       replaceDir(srcDir, finalDir);
       writeModuleMeta(finalDir, { name: 'LibreTV', exe: 'server.js', version: rel.version, source: 'github.com/' + spec.repo, repo: 'https://github.com/' + spec.repo, installedAt: new Date().toISOString() });
       config.video.dir = VENDOR_TV;
@@ -1385,12 +1539,21 @@ async function installModule (key) {
       config.video.cwd = finalDir;
       think('[' + spec.en + '] Node 运行时就位：' + node.path, 'ok');
     } else {
-      const b = VENDOR_BY_KEY[key];
       finalDir = b.dir;
       set({ phase: 'env', line: '检查运行环境' });
       if (key === 'speed' || key === 'tune') {
         const vc = await ensureVCRuntime();
         if (!vc.ok) think('[' + spec.en + '] ' + vc.error + '，程序可能无法启动', 'warn');
+      }
+      // 程序正在运行的话先关掉，否则内置目录被占用无法替换
+      if (await tasklistHas(b.exe)) {
+        think('[' + spec.en + '] 检测到程序正在运行，先关闭再替换', 'step');
+        stopApp(key);
+        for (let i = 0; i < 24; i++) {
+          await new Promise((r) => setTimeout(r, 250));
+          if (!(await tasklistHas(b.exe))) break;
+        }
+        if (await tasklistHas(b.exe)) throw new Error(spec.en + ' 正在运行且无法自动关闭，请先退出它再更新');
       }
       replaceDir(srcDir, finalDir);
       writeModuleMeta(finalDir, { name: spec.en, exe: spec.exe, version: rel.version, source: 'github.com/' + spec.repo, repo: 'https://github.com/' + spec.repo, installedAt: new Date().toISOString() });
@@ -1402,10 +1565,15 @@ async function installModule (key) {
     set({ phase: 'done', pct: 100, line: '安装完成', running: false, error: '' });
     think('[' + spec.en + '] 安装完成 v' + (rel.version || '') + ' · ' + fmtMB(gotSize), 'ok');
     markModuleCurrent(key, rel.version);
+    if (wasRunning) {
+      if (spec.kind === 'server') setTimeout(() => { try { startVideo(); } catch (e) {} }, 900);
+      else setTimeout(() => { try { launchApp(key, false); } catch (e) {} }, 900);
+    }
     pushState();
     setTimeout(() => { if (installJobs[key]) delete installJobs[key]; }, 4000);
     return { ok: true, version: rel.version, dir: finalDir };
   } catch (e) {
+    try { fs.rmSync(work, { recursive: true, force: true }); } catch (e2) {}
     set({ phase: 'error', running: false, error: e.message, line: '安装失败：' + e.message });
     think('[' + spec.en + '] 安装失败：' + e.message, 'err');
     installJobs[key].running = false;
@@ -2145,12 +2313,20 @@ async function applyModuleUpdate (key, zipPath) {
   let spec = null;
   let kind = 'zip';
   if (!zipPath) {
+    // 先问一次 GitHub 最新版（同时刷新 modRemote），避免拿随包清单里的旧版本误判“已是最新”
+    let fresh = null;
+    try { fresh = await checkModuleUpdate(key); } catch (e) { fresh = null; }
+    if (fresh && fresh.ok && !fresh.hasUpdate) {
+      return { ok: false, error: '当前已是最新版本 ' + info.version };
+    }
     const r = await readFeed(info.feed);
-    if (!r.ok) return { ok: false, error: r.error };
-    spec = r.data || {};
+    if (!r.ok && !(fresh && fresh.ok)) return { ok: false, error: r.error };
+    spec = (r.ok && r.data) ? Object.assign({}, r.data) : {};
     const remote = modRemote[key];
     if (remote && remote.url) {
       spec = Object.assign({}, spec, { url: remote.url, version: remote.version, asset: remote.asset });
+    } else if (fresh && fresh.ok && fresh.url) {
+      spec = Object.assign({}, spec, { url: fresh.url, version: fresh.latest, asset: fresh.asset });
     }
     if (!spec.url) return { ok: false, error: '清单里没有下载地址（url）' };
     kind = String(spec.asset || 'zip').toLowerCase();
@@ -2159,7 +2335,7 @@ async function applyModuleUpdate (key, zipPath) {
     }
   } else {
     const base = path.basename(String(zipPath)).toLowerCase();
-    const mainExe = VENDOR_BY_KEY[key].exe.toLowerCase();
+    const mainExe = VENDOR_BY_KEY[key] ? VENDOR_BY_KEY[key].exe.toLowerCase() : 'server.js';
     if (base === mainExe) kind = 'exe';
     else if (/\.exe$/i.test(base)) kind = 'installer';
     else kind = 'zip';
@@ -2169,15 +2345,19 @@ async function applyModuleUpdate (key, zipPath) {
       if (lr.ok && lr.data) spec = lr.data;
     } catch (e) {}
   }
-  if (kind !== 'zip' && kind !== 'exe' && kind !== 'installer') {
-    return { ok: false, error: '清单里的 asset 只能是 zip / exe / installer' };
-  }
+  // tar.gz / 7z 等其他压缩格式统一按压缩包走 7-Zip 解包
+  if (kind !== 'exe' && kind !== 'installer') kind = 'zip';
+  if (!VENDOR_BY_KEY[key] && kind !== 'zip') kind = 'zip';
 
   const stamp = String(Date.now());
   const updateStart = Date.now();
   const work = path.join(os.tmpdir(), 'arca-mod-' + info.slug + '-' + stamp);
-  const wasRunning = await tasklistHas(info.exe);
-  const b = VENDOR_BY_KEY[key];
+  const b = VENDOR_BY_KEY[key] || null;
+  const mainExeName = b ? b.exe : 'server.js';
+  const isServer = !b;
+  const wasRunning = isServer
+    ? !!(server || await portOpen(config.video.host, config.video.port))
+    : await tasklistHas(info.exe);
   updating = true;
   try {
     fs.mkdirSync(work, { recursive: true });
@@ -2225,8 +2405,17 @@ async function applyModuleUpdate (key, zipPath) {
     fs.mkdirSync(outDir, { recursive: true });
     let searchRoot = outDir;
     if (kind === 'zip') {
-      const ex = await unzip(file, outDir);
-      if (!ex.ok) throw new Error(ex.error);
+      const z7 = findSevenZip();
+      if (z7) {
+        // 支持 tar.gz 套 tar 等多层包（LibreTV standalone 就是 tar.gz）
+        const probe = (root) => (isServer ? findServerDir(root) : findExeDir(root, b.exe));
+        const ex = await extractWith(z7, file, outDir, probe);
+        if (!ex.ok) throw new Error('解包失败：' + ex.error);
+        searchRoot = ex.dir;
+      } else {
+        const ex = await unzip(file, outDir);
+        if (!ex.ok) throw new Error(ex.error);
+      }
     } else {
       // 先用 7-Zip 直接解开安装包：不运行安装器，就不会弹窗、写注册表、往桌面塞快捷方式
       const z7 = findSevenZip();
@@ -2281,8 +2470,8 @@ async function applyModuleUpdate (key, zipPath) {
       await cleanModuleShortcuts(info, work, updateStart);
     }
 
-    const srcDir = findExeDir(searchRoot, b.exe);
-    if (!srcDir) throw new Error(`更新内容里找不到 ${b.exe}，这个发布包的形态与内置副本不一致`);
+    const srcDir = isServer ? findServerDir(searchRoot) : findExeDir(searchRoot, b.exe);
+    if (!srcDir) throw new Error(`更新内容里找不到 ${mainExeName}，这个发布包的形态与内置副本不一致`);
     if (kind === 'installer' && !installerPayloadOk(srcDir, info)) {
       throw new Error('安装包产出的文件不完整，已中止，内置副本未改动');
     }
@@ -2299,12 +2488,23 @@ async function applyModuleUpdate (key, zipPath) {
         if (e.message.includes('不一致')) throw e;
       }
     } else if (newVersion) {
-      fs.writeFileSync(metaSrc, JSON.stringify({ name: info.name, exe: b.exe, version: newVersion }, null, 2), 'utf8');
+      fs.writeFileSync(metaSrc, JSON.stringify({ name: info.name, exe: mainExeName, version: newVersion }, null, 2), 'utf8');
     }
 
     send('module:updateStatus', { key, phase: 'apply' });
-    if (wasRunning) stopApp(key);
-    await new Promise((r) => setTimeout(r, 600));
+    await new Promise((r) => setTimeout(r, 300));
+    if (wasRunning) {
+      if (isServer) { try { stopVideo(); } catch (e) {} }
+      else {
+        stopApp(key);
+        // 等进程真正退出，避免目录仍被占用导致改名失败
+        for (let i = 0; i < 20; i++) {
+          await new Promise((r) => setTimeout(r, 250));
+          if (!(await tasklistHas(info.exe))) break;
+        }
+      }
+    }
+    await new Promise((r) => setTimeout(r, isServer ? 700 : 200));
 
     const backup = info.dir + '.old-' + stamp;
     const staged = info.dir + '.new-' + stamp;
@@ -2315,7 +2515,7 @@ async function applyModuleUpdate (key, zipPath) {
       try { fs.rmSync(staged, { recursive: true, force: true }); } catch (e2) {}
       throw new Error('准备新版本文件失败（内置副本未改动）：' + e.message);
     }
-    if (!fs.existsSync(path.join(staged, b.exe))) {
+    if (!fs.existsSync(path.join(staged, mainExeName))) {
       try { fs.rmSync(staged, { recursive: true, force: true }); } catch (e) {}
       throw new Error('新版本文件里缺主程序（内置副本未改动）');
     }
@@ -2333,13 +2533,16 @@ async function applyModuleUpdate (key, zipPath) {
     }
 
     if (!newVersion) newVersion = info.version;
-    writeMetaVersion(info.dir, info.name, b.exe, newVersion);
+    writeMetaVersion(info.dir, info.name, mainExeName, newVersion);
     send('module:updateStatus', { key, phase: 'done', version: newVersion });
     markModuleCurrent(key, newVersion);
     pushState();
     setTimeout(() => { autoCheckModules('after-apply').catch(() => {}); }, 2500);
 
-    if (wasRunning) setTimeout(() => { try { launchApp(key, false); } catch (e) {} }, 900);
+    if (wasRunning) {
+      if (isServer) setTimeout(() => { try { startVideo(); } catch (e) {} }, 900);
+      else setTimeout(() => { try { launchApp(key, false); } catch (e) {} }, 900);
+    }
     try { fs.rmSync(work, { recursive: true, force: true }); } catch (e) {}
     updating = false;
     return { ok: true, version: newVersion, backup };
@@ -2700,12 +2903,18 @@ if (!app.requestSingleInstanceLock()) {
     // 定时刷新状态，保证外部启动/关闭也能显示
     setInterval(() => pushState(), 5000);
 
-    // 启动后静默检查更新（不打扰，只在有新版时提示）
+    // 启动后静默检查更新（不打扰，只在有新版时提示），之后每 6 小时复查一次 GitHub
     if (config.update && config.update.autoCheck) {
       setTimeout(async () => {
         const r = await checkUpdate();
         if (win && !win.isDestroyed()) win.webContents.send('update:available', r);
       }, 6000);
+      setInterval(async () => {
+        try {
+          const r = await checkUpdate();
+          if (win && !win.isDestroyed() && r && r.ok && r.hasUpdate) win.webContents.send('update:available', r);
+        } catch (e) {}
+      }, 6 * 60 * 60 * 1000);
     }
 
     // 启动先测 GitHub 连通性：挑出最快的镜像，慢就直接走镜像

@@ -517,6 +517,19 @@ code{font-family:var(--mono);font-size:10.5px;color:var(--ink-soft);background:v
   display:grid;place-items:center;cursor:pointer;opacity:.8;transition:all .16s;
 }
 .nav-x:hover{opacity:1;color:#a3372c;background:#f8eae7;border-color:#e6c8c2}
+/* 设置旁的可更新小箭头（ARCA 本体有新版本时出现） */
+.nav-arrow{
+  display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;
+  width:15px;height:15px;margin-left:6px;border-radius:50%;
+  background:var(--seal);color:#fff;font-family:var(--sans);font-size:10px;font-weight:700;line-height:1;
+  vertical-align:middle;box-shadow:0 0 0 0 rgba(22,101,72,.55);animation:upPulse 1.8s ease-out infinite;
+}
+@keyframes upPulse{
+  0%{box-shadow:0 0 0 0 rgba(22,101,72,.55);transform:translateY(0)}
+  30%{transform:translateY(-1.5px)}
+  70%{box-shadow:0 0 0 7px rgba(22,101,72,0);transform:translateY(0)}
+  100%{box-shadow:0 0 0 0 rgba(22,101,72,0);transform:translateY(0)}
+}
 .up-text{color:var(--seal);font-weight:700}
 /* ---------- 更新进度条 ---------- */
 .up-progress{display:none;align-items:center;gap:12px;margin:12px 0 2px}

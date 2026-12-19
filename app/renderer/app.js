@@ -121,7 +121,7 @@ function renderNav () {
     const node = el(`<div class="nav-item ${active ? 'active' : ''} ${it.pinned ? 'pinned' : ''}">
       <span class="nav-num">${it.num}</span>
       <span class="nav-text">
-        <span class="nav-label">${it.icon ? `<img class="nav-ico" src="${it.icon}" alt="" />` : ''}${esc(it.label)}${m && m.recommends && !m.exists ? '<i class="nav-tag rec">作者推荐</i>' : (m && (m.bundled || m.bundledExtra) ? '<i class="nav-tag built">内置</i>' : '')}${m && m.modHasUpdate ? '<i class="nav-tag new">可更新</i>' : ''}${it.extra && !(m && m.bundledExtra) ? '<i class="nav-tag">+</i>' : ''}</span>
+        <span class="nav-label">${it.icon ? `<img class="nav-ico" src="${it.icon}" alt="" />` : ''}${esc(it.label)}${it.key === '__settings' && S.app && S.app.updateHasUpdate ? `<span class="nav-arrow" title="发现新版本${S.app.updateLatest ? ' v' + esc(S.app.updateLatest) : ''}，点击查看">↑</span>` : ''}${m && m.recommends && !m.exists ? '<i class="nav-tag rec">作者推荐</i>' : (m && (m.bundled || m.bundledExtra) ? '<i class="nav-tag built">内置</i>' : '')}${m && m.modHasUpdate ? '<i class="nav-tag new">可更新</i>' : ''}${it.extra && !(m && m.bundledExtra) ? '<i class="nav-tag">+</i>' : ''}</span>
         <span class="nav-sub">${esc(it.sub)}</span>
       </span>
       ${m ? `<span class="nav-dot ${on ? 'on' : (m.status === 'missing' ? 'off' : '')}"></span>` : ''}
@@ -682,8 +682,11 @@ function renderSettings () {
 
     <div class="set-section">
       <h3>UPDATE · 自动更新</h3>
-      <div class="set-row"><label>当前版本</label><span class="kv-inline" id="curVer">v${esc(S.app.version)}</span><span></span></div>
-      <div class="set-row"><label>更新源</label><input type="text" id="upFeed" value="${esc(c.update.feed)}" /><span></span></div>
+      <div class="set-row"><label>当前版本</label><span class="kv-inline" id="curVer">v${esc(S.app.version)}${c.update.hasUpdate && c.update.latest ? `<span class="nav-arrow" title="有新版本">↑</span> <span style="color:var(--seal)">可更新到 v${esc(c.update.latest)}</span>` : ''}</span><span></span></div>
+      <div class="set-row"><label>更新来源</label>
+        <span class="kv-inline">github.com/Philip1145/ARCA · Releases</span>
+        <button class="btn small quiet" id="upPage">打开发布页</button>
+      </div>
       <div class="set-row"><label>自动检查</label>
         <span class="toggle"><input type="checkbox" id="upAuto" ${c.update.autoCheck ? 'checked' : ''} /><span>启动时检查</span></span>
         <span></span>
@@ -691,11 +694,11 @@ function renderSettings () {
       <div class="set-row"><label>检查</label>
         <span class="add-btns">
           <button class="btn small quiet" id="upCheck">检查更新</button>
-          <button class="btn small ink" id="upApply" hidden>立即更新</button>
+          <button class="btn small ink" id="upApply" ${c.update.hasUpdate ? '' : 'hidden'}>立即更新</button>
         </span>
-        <span class="set-hint" id="upResult">${c.update.lastCheck ? '上次检查：' + esc(c.update.lastCheck.slice(0, 19).replace('T', ' ')) : '还没检查过'}</span>
+        <span class="set-hint" id="upResult">${c.update.hasUpdate && c.update.latest ? '发现新版本 v' + esc(c.update.latest) + '（当前 v' + esc(S.app.version) + '）' + (c.update.notes ? ' · ' + esc(String(c.update.notes).slice(0, 80)) : '') : (c.update.lastCheck ? '上次检查：' + esc(String(c.update.lastCheck).slice(0, 19).replace('T', ' ')) : '还没检查过')}</span>
       </div>
-      <div class="set-row"><label></label><span class="set-hint" style="grid-column:2/-1">更新源支持 http(s) 链接或本机 manifest.json：<code>{ "version": "1.1.0", "url": "…/arca.zip", "notes": "…" }</code>，包内需含 package.json 与 main.js。</span></div>
+      <div class="set-row"><label></label><span class="set-hint" style="grid-column:2/-1">更新直接来自 GitHub Releases（仓库 Philip1145/ARCA）：发现新版本时左侧「设置」旁会出现一个可更新的小箭头；点「立即更新」会下载 Release 里的 ARCA-app-x.y.z.zip，替换程序源码目录后自动重启，保留配置与已装工具。</span></div>
     </div>
 
     <div class="set-section">
@@ -773,7 +776,7 @@ function renderSettings () {
       for (let i = 0; i < todo.length; i++) {
         const it = todo[i];
         upLine(`(${i + 1}/${todo.length}) 正在从 GitHub 更新 ${it.en} 到 v${it.latest}…`, false, 'modUpMsg');
-        const r = await api.install(it.key);
+        const r = await api.applyModuleUpdate(it.key, '');
         if (r && r.ok) done++;
         else fails.push(it.en + '：' + ((r && r.error) || '未知错误'));
       }
@@ -894,7 +897,8 @@ function renderSettings () {
     patch.video.host = box.querySelector('#vHost').value.trim() || '127.0.0.1';
     patch.video.port = parseInt(box.querySelector('#vPort').value, 10) || 8080;
     patch.video.password = box.querySelector('#vPass').value.trim() || 'libretv';
-    patch.update.feed = box.querySelector('#upFeed').value.trim();
+    const upFeedEl = box.querySelector('#upFeed');
+    if (upFeedEl) patch.update.feed = upFeedEl.value.trim();
     patch.update.autoCheck = box.querySelector('#upAuto').checked;
     patch.lang = box.querySelector('#langSel').value;
     autoGrid.querySelectorAll('[data-auto]').forEach((i) => { patch.autoStart[i.dataset.auto] = i.checked; });
@@ -951,21 +955,22 @@ function renderSettings () {
   // 更新
   const upResult = box.querySelector('#upResult');
   const upApply = box.querySelector('#upApply');
+  const upPage = box.querySelector('#upPage');
+  if (upPage) upPage.addEventListener('click', () => api.openLink('https://github.com/Philip1145/ARCA/releases'));
   box.querySelector('#upCheck').addEventListener('click', async () => {
-    upResult.textContent = '正在检查…';
+    upResult.textContent = '正在检查 GitHub 上的最新版本…';
     upApply.hidden = true;
-    const feed = box.querySelector('#upFeed').value.trim();
-    if (feed !== S.config.update.feed) {
-      await api.saveConfig({ update: { feed: feed } });
-      S = await api.getState();
-    }
     const r = await api.checkUpdate();
-    if (!r.ok) { upResult.textContent = '检查失败：' + r.error; toast('检查失败：' + r.error, true); return; }
+    if (!r.ok) { upResult.textContent = '检查失败：' + (r.error || '未知错误'); toast('检查失败：' + (r.error || '未知错误'), true); return; }
+    S = await api.getState();
+    renderNav();
     if (r.hasUpdate) {
-      upResult.textContent = `发现新版本 ${r.latest}（当前 ${r.current}）${r.notes ? ' · ' + r.notes : ''}`;
+      upResult.textContent = `发现新版本 v${r.latest}（当前 v${r.current}）${r.notes ? ' · ' + r.notes : ''}，点「立即更新」自动下载并重启`;
       upApply.hidden = false;
+      toast('发现新版本 v' + r.latest + '，左侧「设置」旁已标出可更新');
     } else {
-      upResult.textContent = `已是最新版本 ${r.current}`;
+      upResult.textContent = `已是最新版本 v${r.current}`;
+      toast('ARCA 已是最新版本');
     }
   });
   upApply.addEventListener('click', async () => {
@@ -1151,7 +1156,7 @@ async function moduleOnline (key, target) {
     const w = document.getElementById(wrapId);
     if (w) w.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }, 300);
-  const r = (m && m.recommends) ? await api.install(key) : await api.applyModuleUpdate(key, '');
+  const r = await api.applyModuleUpdate(key, '');
   if (!r.ok) {
     paintProgress('modUpProg', 'modUpBar', null);
     paintProgress('modUpProg2', 'modUpBar2', null);
@@ -1523,7 +1528,12 @@ window.__selftest = { go, openVideo, startAll, launchModule, refresh, openWebPag
     }
   });
   api.onUpdateAvailable((r) => {
-    if (r && r.ok && r.hasUpdate) toast('发现新版本 ' + r.latest + '，可在设置页更新');
+    if (r && r.ok && r.hasUpdate) {
+      toast('发现新版本 v' + r.latest + '，左侧「设置」旁已出现可更新箭头');
+      if (S && S.app) { S.app.updateHasUpdate = true; S.app.updateLatest = r.latest; }
+      renderNav();
+      if (current.type === 'settings') renderSettings();
+    }
   });
   api.onUpdateStatus((s) => {
     if (!s) return;

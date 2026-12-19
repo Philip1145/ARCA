@@ -2,6 +2,8 @@
 
 **EVERYTHING IN ONE** —— 一个空壳式 Windows 工具聚合器。
 
+> 官网（GitHub Pages）：**https://philip1145.github.io/ARCA/** · 下载最新版：见 [Releases](https://github.com/Philip1145/ARCA/releases)
+
 ARCA 本身只有外壳：可以粘贴任意 GitHub 仓库地址，把带 Windows 发布包的工具装进来。
 
 ## 这个仓库包含什么
@@ -50,6 +52,12 @@ npx electron app
 - GitHub API 被限流（403）时自动改读仓库发布页，不再卡在 403
 - 仓库简介自动翻译成中文，英文原文附在下方
 - 更新成功后「可更新」标签立即消失，不需要重启
+- 推荐工具在线更新：分段下载自动重试 + 超时回退单连接，更新前自动停掉运行中的程序，失败自动清理临时目录
+- ARCA 本体更新检查：直接读取 GitHub Releases，发现新版本时侧栏「设置」旁出现可更新小箭头，设置页一键下载更新包并自动重启
+
+## 官网
+
+`docs/index.html` 是 ARCA 的单文件官网，由 GitHub Pages（分支 `main`，目录 `/docs`）托管。修改后推送到 `main` 即可自动重新发布。
 
 ## 许可证
 

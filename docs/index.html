@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ARCA — Everything in one window</title>
+<meta name="description" content="ARCA 把五个常用 Windows 工具收进同一个窗口：影视、音乐、文件、变速、性能调度。按需从 GitHub 下载，干净、克制、随取随用。" />
+<meta property="og:title" content="ARCA — Everything in one window" />
+<meta property="og:description" content="五个常用工具，一个窗口。按需下载，自动更新。" />
+<meta property="og:image" content="https://philip1145.github.io/ARCA/assets/icon.png" />
+<link rel="icon" type="image/png" href="assets/icon.png" />
+<style>
+/* ============================================================
+   ARCA 官网 · 单文件自包含 · 原生 CSS / JS
+   ============================================================ */
+:root{
+  --bg:#070b0a;
+  --bg-2:#0b1210;
+  --panel:rgba(16,26,22,.72);
+  --line:rgba(180,214,196,.14);
+  --line-2:rgba(180,214,196,.26);
+  --ink:#f1efe6;
+  --ink-soft:#c9c6b8;
+  --muted:#8d9a92;
+  --seal:#22a878;
+  --seal-2:#11654a;
+  --gold:#d9b56c;
+  --gold-2:#a9813d;
+  --danger:#e0705a;
+  --mono:"JetBrains Mono","SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  --serif:"Noto Serif SC","Songti SC","STSong","SimSun",Georgia,serif;
+  --sans:"Inter","PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --r-lg:26px; --r-md:18px; --r-sm:12px;
+  --max:1180px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0; background:var(--bg); color:var(--ink); font-family:var(--sans);
+  -webkit-font-smoothing:antialiased; overflow-x:hidden; line-height:1.65;
+}
+::selection{background:rgba(34,168,120,.35);color:#fff}
+a{color:inherit;text-decoration:none}
+img{max-width:100%;display:block}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.wrap{width:min(var(--max),calc(100% - 48px));margin:0 auto;position:relative}
+
+/* ---------- 背景：极光 + 网格 + 噪点 ---------- */
+.bg-fx{position:fixed;inset:0;z-index:-3;pointer-events:none;overflow:hidden;background:
+  radial-gradient(1200px 800px at 78% -8%, rgba(34,168,120,.17), transparent 60%),
+  radial-gradient(900px 700px at 8% 18%, rgba(217,181,108,.10), transparent 62%),
+  radial-gradient(900px 900px at 50% 110%, rgba(17,101,74,.20), transparent 65%),
+  linear-gradient(180deg,#070b0a 0%,#08100d 45%,#070b0a 100%)}
+.bg-fx .grid{position:absolute;inset:-2px;
+  background-image:linear-gradient(rgba(180,214,196,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(180,214,196,.045) 1px,transparent 1px);
+  background-size:64px 64px;
+  mask-image:radial-gradient(1000px 720px at 50% 8%,#000 10%,transparent 78%);
+  -webkit-mask-image:radial-gradient(1000px 720px at 50% 8%,#000 10%,transparent 78%)}
+.bg-fx .aurora{position:absolute;width:70vmax;height:70vmax;border-radius:50%;filter:blur(90px);opacity:.42;mix-blend-mode:screen;animation:drift 22s ease-in-out infinite alternate}
+.bg-fx .a1{background:radial-gradient(circle at 30% 30%,#168a63,transparent 62%);top:-32vmax;right:-16vmax}
+.bg-fx .a2{background:radial-gradient(circle at 60% 40%,#7c5a1e,transparent 60%);top:34vmax;left:-30vmax;animation-delay:-8s;opacity:.26}
+@keyframes drift{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(-6vmax,5vmax,0) scale(1.12)}}
+.bg-fx .noise{position:absolute;inset:0;opacity:.05;mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+#stars{position:fixed;inset:0;z-index:-2;pointer-events:none;opacity:.55}
+.spotlight{position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background:radial-gradient(560px circle at var(--mx,50%) var(--my,20%), rgba(34,168,120,.08), transparent 65%);
+  transition:background .2s linear}
+
+/* ---------- 顶部进度与导航 ---------- */
+#progress{position:fixed;top:0;left:0;height:2px;width:0;z-index:99;background:linear-gradient(90deg,var(--seal),var(--gold));box-shadow:0 0 18px rgba(34,168,120,.7)}
+header{position:fixed;top:0;left:0;right:0;z-index:90;transition:background .35s,border-color .35s,backdrop-filter .35s;border-bottom:1px solid transparent}
+header.scrolled{background:rgba(7,11,10,.74);backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%);border-color:var(--line)}
+.nav{display:flex;align-items:center;justify-content:space-between;height:72px}
+.brand{display:flex;align-items:center;gap:12px;font-family:var(--serif);font-weight:900;letter-spacing:.14em;font-size:19px}
+.brand img{width:32px;height:32px;border-radius:9px;box-shadow:0 0 0 1px var(--line-2),0 8px 24px rgba(0,0,0,.5)}
+.brand small{font-family:var(--mono);font-weight:500;font-size:9px;letter-spacing:.22em;color:var(--muted);margin-left:2px;transform:translateY(2px)}
+.nav-links{display:flex;align-items:center;gap:6px}
+.nav-links a{padding:8px 14px;border-radius:999px;font-size:13px;color:var(--ink-soft);letter-spacing:.03em;transition:all .2s}
+.nav-links a:hover{color:#fff;background:rgba(255,255,255,.06)}
+.nav-cta{margin-left:10px;padding:9px 16px !important;border:1px solid rgba(34,168,120,.55);background:rgba(34,168,120,.13);color:#d9f5e9 !important}
+.nav-cta:hover{background:rgba(34,168,120,.28) !important;box-shadow:0 0 24px rgba(34,168,120,.28)}
+.menu-btn{display:none;width:40px;height:40px;border:1px solid var(--line);border-radius:10px;align-items:center;justify-content:center}
+.menu-btn span{display:block;width:16px;height:1.5px;background:var(--ink);position:relative}
+.menu-btn span::before,.menu-btn span::after{content:"";position:absolute;left:0;width:16px;height:1.5px;background:var(--ink);transition:transform .25s}
+.menu-btn span::before{top:-5px}.menu-btn span::after{top:5px}
+
+/* ---------- 通用组件 ---------- */
+.eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.32em;color:var(--seal);text-transform:uppercase;display:inline-flex;align-items:center;gap:10px}
+.eyebrow::before{content:"";width:26px;height:1px;background:linear-gradient(90deg,transparent,var(--seal))}
+.grad{background:linear-gradient(100deg,#fff 10%,#c9f2df 45%,var(--gold) 90%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;padding:14px 24px;border-radius:14px;font-size:14px;font-weight:600;letter-spacing:.02em;border:1px solid var(--line-2);transition:all .25s;position:relative;overflow:hidden}
+.btn svg{width:16px;height:16px;flex:0 0 auto}
+.btn.primary{background:linear-gradient(135deg,var(--seal),#137a58);border-color:transparent;color:#03140d;box-shadow:0 12px 38px rgba(34,168,120,.32),inset 0 1px 0 rgba(255,255,255,.28)}
+.btn.primary:hover{transform:translateY(-2px);box-shadow:0 18px 48px rgba(34,168,120,.45)}
+.btn.ghost{background:rgba(255,255,255,.03);color:var(--ink)}
+.btn.ghost:hover{border-color:rgba(217,181,108,.6);color:#fff;transform:translateY(-2px)}
+.btn.gold{border-color:rgba(217,181,108,.5);background:linear-gradient(135deg,rgba(217,181,108,.18),rgba(217,181,108,.05));color:#f4e3bf}
+.btn.gold:hover{border-color:var(--gold);transform:translateY(-2px)}
+.reveal{opacity:0;transform:translateY(26px);transition:opacity .8s cubic-bezier(.2,.7,.2,1),transform .8s cubic-bezier(.2,.7,.2,1)}
+.reveal.in{opacity:1;transform:none}
+section{position:relative;padding:112px 0}
+.sec-head{max-width:760px;margin-bottom:54px}
+.sec-head h2{font-family:var(--serif);font-weight:900;font-size:clamp(30px,4.6vw,50px);line-height:1.18;margin:16px 0 14px;letter-spacing:.02em}
+.sec-head p{color:var(--muted);font-size:15px;margin:0;max-width:600px}
+
+/* ---------- Hero ---------- */
+.hero{padding:168px 0 72px;min-height:100vh;display:flex;align-items:center}
+.hero-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:56px;align-items:center}
+.hero h1{font-family:var(--serif);font-weight:900;font-size:clamp(54px,8vw,104px);line-height:.98;letter-spacing:.03em;margin:22px 0 6px}
+.hero .sub-en{font-family:var(--mono);font-size:clamp(11px,1.2vw,14px);letter-spacing:.44em;color:var(--gold);text-transform:uppercase;margin-bottom:22px}
+.hero p.lead{font-size:16.5px;line-height:1.9;color:var(--ink-soft);max-width:520px;margin:0 0 34px}
+.hero p.lead b{color:#fff;font-weight:600}
+.hero-actions{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+.ver-chip{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid var(--line);border-radius:999px;font-family:var(--mono);font-size:11px;color:var(--ink-soft);background:rgba(255,255,255,.03)}
+.ver-chip i{width:6px;height:6px;border-radius:50%;background:var(--seal);box-shadow:0 0 10px var(--seal);animation:blink 2.2s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+.hero-meta{display:flex;gap:34px;margin-top:44px;flex-wrap:wrap}
+.hero-meta div{display:flex;flex-direction:column;gap:4px}
+.hero-meta b{font-family:var(--serif);font-size:30px;font-weight:900;line-height:1}
+.hero-meta span{font-family:var(--mono);font-size:10px;letter-spacing:.18em;color:var(--muted);text-transform:uppercase}
+
+/* 窗口模拟 + 截图 */
+.stage{position:relative;perspective:1400px}
+.stage-glow{position:absolute;inset:-12% -8%;background:radial-gradient(closest-side,rgba(34,168,120,.32),transparent 72%);filter:blur(30px);z-index:0}
+.window{position:relative;z-index:2;border-radius:var(--r-lg);border:1px solid var(--line-2);background:linear-gradient(180deg,rgba(22,34,29,.92),rgba(9,15,13,.96));box-shadow:0 40px 120px rgba(0,0,0,.65),0 0 0 1px rgba(255,255,255,.03) inset;overflow:hidden;transform:rotateY(-7deg) rotateX(3deg);transition:transform .2s ease-out;will-change:transform}
+.window-bar{display:flex;align-items:center;gap:8px;padding:13px 16px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.02)}
+.window-bar i{width:11px;height:11px;border-radius:50%;display:block}
+.window-bar i:nth-child(1){background:#e0705a}.window-bar i:nth-child(2){background:#d9b56c}.window-bar i:nth-child(3){background:#22a878}
+.window-bar span{margin-left:10px;font-family:var(--mono);font-size:10px;letter-spacing:.2em;color:var(--muted)}
+.window img{width:100%;height:auto;display:block;background:#0b1210}
+.float{position:absolute;z-index:3;padding:11px 15px;border-radius:14px;border:1px solid var(--line-2);background:rgba(10,17,14,.82);backdrop-filter:blur(14px);box-shadow:0 18px 44px rgba(0,0,0,.5);display:flex;align-items:center;gap:10px;font-size:12px;color:var(--ink-soft)}
+.float b{color:#fff;font-weight:600}
+.float .dot{width:26px;height:26px;border-radius:9px;display:grid;place-items:center;background:rgba(34,168,120,.18);color:var(--seal);font-size:13px;font-weight:700}
+.float.f1{top:-26px;left:-22px;animation:floaty 5.4s ease-in-out infinite}
+.float.f2{bottom:34px;left:-38px;animation:floaty 6.2s ease-in-out -1.4s infinite}
+.float.f3{top:38%;right:-34px;animation:floaty 5.8s ease-in-out -2.6s infinite}
+.float .arr{width:22px;height:22px;border-radius:50%;background:var(--seal);color:#04140e;display:grid;place-items:center;font-weight:800;font-size:12px;box-shadow:0 0 0 4px rgba(34,168,120,.18)}
+@keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+
+/* ---------- 跑马灯 ---------- */
+.marquee{border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:22px 0;overflow:hidden;background:rgba(255,255,255,.015)}
+.marquee-track{display:flex;gap:56px;width:max-content;animation:slide 34s linear infinite}
+.marquee-track span{font-family:var(--serif);font-weight:700;font-size:22px;letter-spacing:.12em;color:rgba(241,239,230,.38);white-space:nowrap;display:flex;align-items:center;gap:56px}
+.marquee-track span::after{content:"◆";font-size:9px;color:var(--seal)}
+@keyframes slide{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+
+/* ---------- 模块卡片 ---------- */
+.mods{display:grid;grid-template-columns:repeat(5,1fr);gap:16px}
+.mod{position:relative;border:1px solid var(--line);border-radius:var(--r-md);padding:24px 20px 22px;background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.01));overflow:hidden;transition:transform .3s,border-color .3s,box-shadow .3s}
+.mod::before{content:"";position:absolute;inset:0;background:radial-gradient(340px circle at 50% 0%,var(--accent),transparent 70%);opacity:.14;transition:opacity .3s}
+.mod:hover{transform:translateY(-6px);border-color:var(--line-2);box-shadow:0 24px 60px rgba(0,0,0,.45)}
+.mod:hover::before{opacity:.32}
+.mod .glyph{position:relative;width:52px;height:52px;border-radius:15px;display:grid;place-items:center;font-family:var(--serif);font-weight:900;font-size:24px;color:var(--accent);border:1px solid var(--line-2);background:rgba(7,11,10,.5);margin-bottom:20px}
+.mod h3{position:relative;font-size:17px;margin:0 0 2px;letter-spacing:.02em}
+.mod .en{position:relative;font-family:var(--mono);font-size:10px;letter-spacing:.16em;color:var(--muted);text-transform:uppercase}
+.mod p{position:relative;font-size:12.5px;color:var(--ink-soft);line-height:1.8;margin:14px 0 18px;min-height:66px}
+.mod .tag{position:relative;font-family:var(--mono);font-size:10px;letter-spacing:.08em;color:var(--muted);display:flex;justify-content:space-between;border-top:1px solid var(--line);padding-top:12px}
+.mod .tag b{color:var(--accent);font-weight:500}
+
+/* ---------- 特性 Bento ---------- */
+.bento{display:grid;grid-template-columns:repeat(6,1fr);gap:16px}
+.cell{position:relative;border:1px solid var(--line);border-radius:var(--r-lg);padding:30px;background:linear-gradient(160deg,rgba(255,255,255,.045),rgba(255,255,255,.012));overflow:hidden;transition:border-color .3s,transform .3s}
+.cell:hover{border-color:var(--line-2);transform:translateY(-3px)}
+.cell h3{font-family:var(--serif);font-size:22px;font-weight:700;margin:18px 0 10px;letter-spacing:.02em}
+.cell p{font-size:13.5px;color:var(--muted);line-height:1.85;margin:0}
+.cell .ico{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:rgba(34,168,120,.13);border:1px solid rgba(34,168,120,.28);color:var(--seal)}
+.cell .ico svg{width:20px;height:20px}
+.cell .num{position:absolute;right:24px;top:20px;font-family:var(--mono);font-size:10px;letter-spacing:.2em;color:rgba(241,239,230,.25)}
+.cell.c3{grid-column:span 3}.cell.c2{grid-column:span 2}.cell.c4{grid-column:span 4}.cell.c6{grid-column:span 6}
+.cell.accent{background:linear-gradient(150deg,rgba(34,168,120,.22),rgba(17,101,74,.08) 60%,rgba(255,255,255,.02));border-color:rgba(34,168,120,.3)}
+.term{margin-top:22px;border:1px solid var(--line);border-radius:14px;background:rgba(3,7,6,.72);font-family:var(--mono);font-size:11.5px;line-height:1.95;padding:16px 18px;color:#a9c9b8;overflow:hidden}
+.term .k{color:var(--gold)}.term .g{color:var(--seal)}.term .m{color:#6f8277}
+.arrow-demo{display:flex;gap:12px;margin-top:22px;align-items:center}
+.arrow-demo .nav-pill{display:inline-flex;align-items:center;gap:8px;padding:11px 18px;border-radius:12px;border:1px solid var(--line-2);background:rgba(7,11,10,.6);font-size:13px}
+.pulse-arrow{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:50%;background:var(--seal);color:#04140e;font-size:11px;font-weight:800;box-shadow:0 0 0 0 rgba(34,168,120,.55);animation:upPulse 1.8s ease-out infinite}
+@keyframes upPulse{0%{box-shadow:0 0 0 0 rgba(34,168,120,.55);transform:translateY(0)}30%{transform:translateY(-2px)}70%{box-shadow:0 0 0 8px rgba(34,168,120,0)}100%{box-shadow:0 0 0 0 rgba(34,168,120,0);transform:translateY(0)}}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.chips i{font-style:normal;font-family:var(--mono);font-size:10.5px;letter-spacing:.04em;padding:6px 10px;border-radius:999px;border:1px solid var(--line);color:var(--ink-soft);background:rgba(255,255,255,.025)}
+
+/* ---------- 更新日志 ---------- */
+.timeline{display:grid;gap:0;position:relative;max-width:860px}
+.timeline::before{content:"";position:absolute;left:104px;top:8px;bottom:8px;width:1px;background:linear-gradient(180deg,var(--seal),var(--line) 65%,transparent)}
+.tl-item{display:grid;grid-template-columns:104px 1fr;gap:36px;padding:0 0 42px;position:relative}
+.tl-item .v{font-family:var(--mono);font-size:13px;color:var(--seal);text-align:right;padding-top:2px;position:relative}
+.tl-item .v::after{content:"";position:absolute;right:-41px;top:7px;width:9px;height:9px;border-radius:50%;background:var(--bg);border:2px solid var(--seal);box-shadow:0 0 14px rgba(34,168,120,.7)}
+.tl-item h3{margin:0 0 4px;font-family:var(--serif);font-size:20px;font-weight:700}
+.tl-item .date{font-family:var(--mono);font-size:10px;letter-spacing:.16em;color:var(--muted);margin-bottom:12px}
+.tl-item ul{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+.tl-item li{position:relative;padding-left:18px;font-size:13.5px;color:var(--ink-soft);line-height:1.8}
+.tl-item li::before{content:"";position:absolute;left:0;top:10px;width:6px;height:6px;border-radius:2px;background:var(--gold);opacity:.75}
+.tl-item.latest h3{color:#fff}
+.tl-item.latest .v::after{background:var(--seal)}
+
+/* ---------- 下载 ---------- */
+.download{display:grid;grid-template-columns:1.05fr .95fr;gap:28px;align-items:stretch}
+.dl-main{position:relative;border-radius:var(--r-lg);border:1px solid rgba(34,168,120,.34);padding:40px;background:linear-gradient(150deg,rgba(34,168,120,.18),rgba(9,15,13,.7) 58%);overflow:hidden}
+.dl-main::after{content:"";position:absolute;right:-120px;bottom:-160px;width:360px;height:360px;border-radius:50%;background:radial-gradient(circle,rgba(217,181,108,.22),transparent 65%)}
+.dl-main h3{font-family:var(--serif);font-size:30px;font-weight:900;margin:0 0 8px}
+.dl-main p{color:var(--ink-soft);font-size:14px;margin:0 0 26px}
+.dl-actions{display:flex;flex-wrap:wrap;gap:12px;position:relative;z-index:2}
+.dl-note{margin-top:22px;font-family:var(--mono);font-size:10.5px;color:var(--muted);letter-spacing:.04em;line-height:1.9}
+.dl-side{display:grid;gap:16px}
+.dl-card{border:1px solid var(--line);border-radius:var(--r-md);padding:24px;background:rgba(255,255,255,.025);display:flex;flex-direction:column;gap:10px}
+.dl-card h4{margin:0;font-size:15px;display:flex;align-items:center;gap:10px}
+.dl-card h4 em{font-style:normal;font-family:var(--mono);font-size:9px;color:var(--gold);border:1px solid rgba(217,181,108,.4);padding:2px 6px;border-radius:6px;letter-spacing:.08em}
+.dl-card p{margin:0;font-size:12.5px;color:var(--muted);line-height:1.8}
+.dl-card a{color:var(--seal);font-size:12.5px;font-family:var(--mono);word-break:break-all}
+.dl-card a:hover{text-decoration:underline}
+
+/* ---------- Footer ---------- */
+footer{border-top:1px solid var(--line);padding:54px 0 40px;margin-top:40px}
+.foot{display:flex;justify-content:space-between;align-items:flex-start;gap:32px;flex-wrap:wrap}
+.foot .brand{font-size:16px}
+.foot p{color:var(--muted);font-size:12px;line-height:1.9;margin:10px 0 0;max-width:460px}
+.foot-links{display:flex;gap:28px;flex-wrap:wrap}
+.foot-links a{font-size:12.5px;color:var(--ink-soft)}
+.foot-links a:hover{color:var(--seal)}
+.copy{margin-top:34px;padding-top:22px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--muted)}
+
+/* ---------- 响应式 ---------- */
+@media(max-width:1020px){
+  .hero-grid{grid-template-columns:1fr;gap:64px}
+  .hero{padding-top:140px}
+  .stage{max-width:660px}
+  .mods{grid-template-columns:repeat(2,1fr)}
+  .mod:last-child{grid-column:span 2}
+  .cell.c3,.cell.c4{grid-column:span 6}
+  .cell.c2{grid-column:span 3}
+  .download{grid-template-columns:1fr}
+}
+@media(max-width:760px){
+  .nav-links{display:none}
+  .menu-btn{display:flex}
+  header.open .nav-links{display:flex;position:absolute;left:24px;right:24px;top:76px;flex-direction:column;align-items:stretch;padding:14px;border:1px solid var(--line-2);border-radius:18px;background:rgba(8,14,12,.96);backdrop-filter:blur(20px);gap:4px}
+  header.open .nav-links a{padding:12px 14px}
+  section{padding:78px 0}
+  .hero{padding:122px 0 48px}
+  .float.f1{left:-4px;top:-18px}.float.f2{left:-6px;bottom:18px}.float.f3{right:-4px}
+  .mods{grid-template-columns:1fr}
+  .mod:last-child{grid-column:auto}
+  .cell.c2{grid-column:span 6}
+  .cell{padding:24px}
+  .dl-main{padding:28px}
+  .timeline::before{left:70px}
+  .tl-item{grid-template-columns:70px 1fr;gap:24px}
+  .tl-item .v::after{right:-29px}
+  .hero-meta{gap:22px}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none !important;transition:none !important}
+  html{scroll-behavior:auto}
+  .reveal{opacity:1;transform:none}
+}
+</style>
+</head>
+<body>
+
+<div id="progress"></div>
+<div class="bg-fx" aria-hidden="true">
+  <div class="grid"></div>
+  <div class="aurora a1"></div>
+  <div class="aurora a2"></div>
+  <div class="noise"></div>
+</div>
+<canvas id="stars" aria-hidden="true"></canvas>
+<div class="spotlight" aria-hidden="true"></div>
+
+<!-- ===== 导航 ===== -->
+<header id="header">
+  <div class="wrap nav">
+    <a class="brand" href="#top" aria-label="ARCA 首页">
+      <img src="assets/icon.png" alt="ARCA 图标" />
+      <span>ARCA<small>EVERYTHING IN ONE</small></span>
+    </a>
+    <nav class="nav-links" id="navLinks">
+      <a href="#modules">五个工具</a>
+      <a href="#features">特性</a>
+      <a href="#changelog">更新日志</a>
+      <a href="#download">下载</a>
+      <a href="https://github.com/Philip1145/ARCA" target="_blank" rel="noopener">GitHub</a>
+      <a class="nav-cta" href="#download">立即下载</a>
+    </nav>
+    <button class="menu-btn" id="menuBtn" aria-label="打开菜单"><span></span></button>
+  </div>
+</header>
+
+<main id="top">
+<!-- ===== Hero ===== -->
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <span class="eyebrow reveal">WINDOWS · ALL-IN-ONE SHELL · v1.3.8</span>
+      <h1 class="reveal">ARCA</h1>
+      <div class="sub-en reveal">EVERYTHING IN ONE WINDOW</div>
+      <p class="lead reveal">一个克制到近乎偏执的 Windows 工具外壳。把<b>影视、音乐、文件、变速、性能调度</b>五个常用工具收进同一个窗口——默认什么都不预装，点一下才从 GitHub 按需下载，干净、透明、随时可删。</p>
+      <div class="hero-actions reveal">
+        <a class="btn primary" id="heroDownload" href="https://github.com/Philip1145/ARCA/releases/latest" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+          下载 ARCA v1.3.8
+        </a>
+        <a class="btn ghost" href="https://github.com/Philip1145/ARCA" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .8a11.2 11.2 0 0 0-3.54 21.83c.56.1.77-.24.77-.54v-1.9c-3.12.68-3.78-1.5-3.78-1.5-.51-1.3-1.25-1.64-1.25-1.64-1.02-.7.08-.69.08-.69 1.13.08 1.72 1.16 1.72 1.16 1 1.72 2.63 1.22 3.27.93.1-.73.39-1.22.71-1.5-2.49-.28-5.11-1.25-5.11-5.55 0-1.23.44-2.23 1.16-3.02-.12-.28-.5-1.43.11-2.98 0 0 .94-.3 3.08 1.15a10.7 10.7 0 0 1 5.6 0c2.14-1.45 3.08-1.15 3.08-1.15.61 1.55.23 2.7.11 2.98.72.79 1.16 1.79 1.16 3.02 0 4.31-2.63 5.26-5.13 5.54.4.35.76 1.03.76 2.08v3.08c0 .3.2.65.78.54A11.2 11.2 0 0 0 12 .8Z"/></svg>
+          查看源码
+        </a>
+        <span class="ver-chip"><i></i>最新版本 v1.3.8 · 2026-12-19</span>
+      </div>
+      <div class="hero-meta reveal">
+        <div><b data-count="5">0</b><span>Recommended Tools</span></div>
+        <div><b data-count="1">0</b><span>Unified Window</span></div>
+        <div><b data-count="0">0</b><span>Pre-installed Junk</span></div>
+      </div>
+    </div>
+
+    <div class="stage reveal" id="stage">
+      <div class="stage-glow"></div>
+      <div class="window" id="tiltWin">
+        <div class="window-bar"><i></i><i></i><i></i><span>ARCA — EVERYTHING IN ONE</span></div>
+        <img src="assets/arca-home.png" alt="ARCA 主界面截图" width="1280" height="800" />
+      </div>
+      <div class="float f1"><span class="dot">影</span><div><b>LibreTV</b> 影视聚合</div></div>
+      <div class="float f2"><span class="dot" style="background:rgba(217,181,108,.18);color:var(--gold)">乐</span><div><b>Folia</b> 沉浸歌词</div></div>
+      <div class="float f3"><span class="arr">↑</span><div><b>发现新版本</b> 设置旁小箭头提醒</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 跑马灯 ===== -->
+<div class="marquee" aria-hidden="true">
+  <div class="marquee-track">
+    <span>LIBRETV</span><span>FOLIA</span><span>FILEE</span><span>OPENSPEEDY</span><span>PAVISE</span><span>EVERYTHING IN ONE</span>
+    <span>LIBRETV</span><span>FOLIA</span><span>FILEE</span><span>OPENSPEEDY</span><span>PAVISE</span><span>EVERYTHING IN ONE</span>
+  </div>
+</div>
+
+<!-- ===== 五个工具 ===== -->
+<section id="modules">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow">THE FIVE · 五个推荐工具</span>
+      <h2>五个常用工具，<span class="grad">一个窗口管好</span></h2>
+      <p>它们来自各自独立的 GitHub 仓库，ARCA 只负责把它们装进同一个外壳：统一启动、统一状态、统一更新。没有预装，没有捆绑，删除也只是删掉一个文件夹。</p>
+    </div>
+    <div class="mods">
+      <article class="mod reveal" style="--accent:#d9b56c">
+        <div class="glyph">影</div>
+        <h3>LibreTV</h3><div class="en">LibreTV · 影视聚合</div>
+        <p>本地影视聚合站，内置片源检索与播放页；装好后直接在窗口里看，不依赖外部浏览器。</p>
+        <div class="tag"><span>AGPL-3.0</span><b>本地服务</b></div>
+      </article>
+      <article class="mod reveal" style="--accent:#5fb8ad">
+        <div class="glyph">乐</div>
+        <h3>Folia</h3><div class="en">Folia · 沉浸歌词</div>
+        <p>全屏沉浸式歌词播放器，AI 生成配色主题，本地曲库与在线曲库随旋律流动。</p>
+        <div class="tag"><span>AGPL-3.0</span><b>约 252 MB</b></div>
+      </article>
+      <article class="mod reveal" style="--accent:#a99bd8">
+        <div class="glyph">文</div>
+        <h3>Filee</h3><div class="en">Filee · 文件总管</div>
+        <p>多格式文件管理与预览：PDF、Office、CAD、图片、压缩包，一次装好直接用。</p>
+        <div class="tag"><span>MIT</span><b>约 172 MB</b></div>
+      </article>
+      <article class="mod reveal" style="--accent:#e08a55">
+        <div class="glyph">速</div>
+        <h3>OpenSpeedy</h3><div class="en">OpenSpeedy · 变速引擎</div>
+        <p>给指定程序做变速与时间缩放，游戏慢放快进都靠它，装完会自动检查运行库。</p>
+        <div class="tag"><span>GPL-3.0</span><b>约 5 MB</b></div>
+      </article>
+      <article class="mod reveal" style="--accent:#6ea3e0">
+        <div class="glyph">稳</div>
+        <h3>Pavise</h3><div class="en">Pavise · 性能调度</div>
+        <p>游戏资源管理：CPU 亲和性、进程优先级与帧率联动，体积小、启动快。</p>
+        <div class="tag"><span>GPL-3.0</span><b>约 2 MB</b></div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 特性 Bento ===== -->
+<section id="features" style="padding-top:40px">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow">CAPABILITIES · 不只是启动器</span>
+      <h2>外壳很轻，<span class="grad">心思很重</span></h2>
+      <p>从下载、解包、替换到更新提醒，ARCA 把最容易出错的环节都做成了自动兜底。</p>
+    </div>
+    <div class="bento">
+      <div class="cell c3 accent reveal">
+        <span class="num">01 / UPDATE</span>
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg></div>
+        <h3>GitHub 有新版本，设置旁立刻出现小箭头</h3>
+        <p>启动 6 秒后自动查询 GitHub Releases，之后每 6 小时复查一次。发现新版本时，左侧「设置」旁会亮起一枚脉动的小箭头，点进设置即可一键下载更新包并自动重启。</p>
+        <div class="arrow-demo">
+          <span class="nav-pill">设置 <span class="pulse-arrow">↑</span></span>
+          <span style="font-family:var(--mono);font-size:10px;color:var(--muted);letter-spacing:.1em">v1.3.8 AVAILABLE</span>
+        </div>
+      </div>
+
+      <div class="cell c3 reveal">
+        <span class="num">02 / RESILIENT</span>
+        <div class="ico" style="background:rgba(217,181,108,.13);border-color:rgba(217,181,108,.3);color:var(--gold)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.09 12.97a1 1 0 0 0 .77 1.63H11l-1 7.4 8.91-10.97a1 1 0 0 0-.77-1.63H13l1-7.4Z"/></svg></div>
+        <h3>分段并发下载 + 自动重试</h3>
+        <p>大文件自动分 4～8 段并发拉取，每段独立重试三次、空闲超时自动中断；线路不支持 Range 或反复失败时无缝回退单连接整包下载，再用大小校验兜底。</p>
+        <div class="term">
+          <div><span class="g">▸</span> probe 镜像 3 条 · 选最快 <span class="k">gh-proxy</span> 6.4 MB/s</div>
+          <div><span class="g">▸</span> 8 段并发 · part3 中断 → 重试 #2 <span class="k">OK</span></div>
+          <div><span class="g">▸</span> 校验 179,648,491 / 179,648,491 <span class="g">✓</span></div>
+          <div><span class="m">▸</span> 替换内置副本 · 正在运行的程序自动关闭</div>
+        </div>
+      </div>
+
+      <div class="cell c2 reveal">
+        <span class="num">03 / GITHUB</span>
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 19c-5 1.5-5-2.5-7-3"/><path d="M16 22v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77 5.44 5.44 0 0 0 3.5 8.55c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg></div>
+        <h3>任意 GitHub 仓库都能装</h3>
+        <p>粘贴 owner/repo，自动挑最合适的 Windows 资产，解包进内置目录。</p>
+        <div class="chips"><i>API 限流 → 发布页兜底</i><i>嵌套压缩包自动解层</i><i>安装器静默展开</i></div>
+      </div>
+
+      <div class="cell c2 reveal">
+        <span class="num">04 / MODULES</span>
+        <div class="ico" style="background:rgba(169,155,216,.13);border-color:rgba(169,155,216,.3);color:#b9a9ee"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></div>
+        <h3>内置工具也自动更新</h3>
+        <p>启动 10 秒后检查五个工具的新版本，有更新在左栏标「可更新」，支持单个或一键在线更新。</p>
+        <div class="chips"><i>替换前自动停程序</i><i>失败回滚</i><i>临时文件自动清理</i></div>
+      </div>
+
+      <div class="cell c2 reveal">
+        <span class="num">05 / I18N</span>
+        <div class="ico" style="background:rgba(217,181,108,.13);border-color:rgba(217,181,108,.3);color:var(--gold)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18Z"/></svg></div>
+        <h3>中英双语 · 仓库简介自动翻译</h3>
+        <p>界面可切简体中文 / English，英文工具简介自动译成本机语言，原文附在下方。</p>
+        <div class="chips"><i>跟随系统</i><i>AI 译文可替换</i></div>
+      </div>
+
+      <div class="cell c6 reveal" style="display:flex;justify-content:space-between;align-items:center;gap:30px;flex-wrap:wrap">
+        <div style="max-width:640px">
+          <span class="num" style="position:static;display:block;margin-bottom:14px">06 / CLEAN</span>
+          <h3 style="margin-top:0">默认什么都不装，<span class="grad">轻得像一张白纸</span></h3>
+          <p>五个推荐工具全部按需下载，程序目录里的 vendor 就是全部秘密：想移除某个工具，点一下卸载；想恢复初始状态，删文件夹即可。配置与截图之外，不往系统里多写一个文件。</p>
+        </div>
+        <a class="btn gold" href="https://github.com/Philip1145/ARCA" target="_blank" rel="noopener">在 GitHub 上查看源码 →</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 更新日志 ===== -->
+<section id="changelog" style="padding-top:40px">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow">CHANGELOG · 更新日志</span>
+      <h2>每一次更新，<span class="grad">都为了解决真问题</span></h2>
+    </div>
+    <div class="timeline">
+      <div class="tl-item latest reveal">
+        <div class="v">v1.3.8</div>
+        <div>
+          <h3>更新链路的彻底翻修</h3>
+          <div class="date">2026-12-19 · LATEST</div>
+          <ul>
+            <li>修复 Filee 等推荐工具在线更新卡住 / 失败：分段下载支持自动重试、空闲超时与分段大小校验，Range 不受支持时自动回退单连接整包下载。</li>
+            <li>更新前自动检测并关闭正在运行的程序，替换不再因文件占用失败；失败时自动清理临时目录，不再堆积几百 MB 的残留文件。</li>
+            <li>修复 LibreTV（tar.gz 多层包）在线更新与整目录替换，全部内置工具统一走带回滚的更新流程。</li>
+            <li>新增 ARCA 本体更新检查：直接读取 GitHub Releases，发现新版本时左侧「设置」旁出现脉动可更新小箭头，设置页一键下载更新包并自动重启。</li>
+            <li>GitHub API 限流时自动改读发布页兜底，更新检查不再被 403 卡住。</li>
+          </ul>
+        </div>
+      </div>
+      <div class="tl-item reveal">
+        <div class="v">v1.3.7</div>
+        <div>
+          <h3>作者推荐与推荐页重做</h3>
+          <div class="date">2026-12-05</div>
+          <ul>
+            <li>推荐页安装修复「更新源返回 403」：GitHub API 限流时自动改读发布页。</li>
+            <li>侧栏「作者推荐」标与叉叉收起，未安装的工具可以一键从左侧移除、在设置里恢复。</li>
+            <li>没有发布包的仓库会明确提示，不再显示 403。</li>
+          </ul>
+        </div>
+      </div>
+      <div class="tl-item reveal">
+        <div class="v">v1.3.4</div>
+        <div>
+          <h3>更安静、更专注</h3>
+          <div class="date">2026-12-05</div>
+          <ul>
+            <li>删除多余的「思索」功能与说明文字，界面回归克制。</li>
+            <li>保留五个推荐工具的按需下载与 GitHub 自定义添加。</li>
+          </ul>
+        </div>
+      </div>
+      <div class="tl-item reveal">
+        <div class="v">v1.3.0</div>
+        <div>
+          <h3>单文件安装包与全新图标</h3>
+          <div class="date">2026-11-28</div>
+          <ul>
+            <li>重做单文件安装包（Setup + payload + 数字签名），安装、卸载更干净。</li>
+            <li>英文界面、仓库简介翻译、新图标与启动画面。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 下载 ===== -->
+<section id="download">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow">DOWNLOAD · 获取 ARCA</span>
+      <h2>现在，把五个工具<span class="grad">收进一个窗口</span></h2>
+      <p>Windows 10 / 11 x64。单文件安装包约 95 MB，安装过程不需要联网，五个工具按需下载。</p>
+    </div>
+    <div class="download">
+      <div class="dl-main reveal">
+        <h3>ARCA v1.3.8</h3>
+        <p>完整安装包 · 内置 Electron 运行时 · 约 95 MB · 2026-12-19 发布</p>
+        <div class="dl-actions">
+          <a class="btn primary" id="mainDownload" href="https://github.com/Philip1145/ARCA/releases/download/v1.3.8/ARCA-Setup-1.3.8.exe">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+            下载 ARCA-Setup-1.3.8.exe
+          </a>
+          <a class="btn ghost" href="https://github.com/Philip1145/ARCA/releases" target="_blank" rel="noopener">全部发布版本</a>
+        </div>
+        <div class="dl-note">
+          SHA-256 校验值与历史版本见 GitHub Releases；安装包使用自签名证书（CN=草履虫），首次运行若出现 SmartScreen 提示请选择「更多信息 → 仍要运行」。<br/>
+          安装目录默认 %LOCALAPPDATA%\Programs\ARCA，可自定义；配置保存在 %APPDATA%\ARCA，卸载默认保留。
+        </div>
+      </div>
+      <div class="dl-side">
+        <div class="dl-card reveal">
+          <h4>旧版应用一键更新包 <em>ARCA-APP</em></h4>
+          <p>已经装过 ARCA 1.3.7？可以直接在客户端「设置 → 检查更新 → 立即更新」，客户端会自动下载这个包、替换源码目录并重启。</p>
+          <a href="https://github.com/Philip1145/ARCA/releases/download/v1.3.8/ARCA-app-1.3.8.zip">ARCA-app-1.3.8.zip · 1.2 MB</a>
+        </div>
+        <div class="dl-card reveal">
+          <h4>源码仓库 <em>MIT</em></h4>
+          <p>主进程、渲染层、安装器 C# 源码全部开放；欢迎提交 Issue 或 Pull Request。</p>
+          <a href="https://github.com/Philip1145/ARCA">github.com/Philip1145/ARCA</a>
+        </div>
+        <div class="dl-card reveal">
+          <h4>第三方工具 <em>NOT INCLUDED</em></h4>
+          <p>LibreTV、Folia、Filee、OpenSpeedy、Pavise 由各自 GitHub 仓库分发，ARCA 不在安装包内重新分发它们。</p>
+          <a href="https://github.com/Philip1145/ARCA/blob/main/docs/THIRD-PARTY.md" target="_blank" rel="noopener">查看第三方说明</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<!-- ===== 页脚 ===== -->
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <div>
+        <a class="brand" href="#top"><img src="assets/icon.png" alt="ARCA" /><span>ARCA</span></a>
+        <p>ARCA 是一个空壳式 Windows 工具聚合器。它本身只有外壳，五个推荐工具默认未安装，点「下载」后才从各自的 GitHub 仓库拉取发布包。</p>
+      </div>
+      <div class="foot-links">
+        <a href="#modules">五个工具</a>
+        <a href="#features">特性</a>
+        <a href="#changelog">更新日志</a>
+        <a href="#download">下载</a>
+        <a href="https://github.com/Philip1145/ARCA" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/Philip1145/ARCA/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/Philip1145/ARCA/blob/main/docs/%E5%85%8D%E8%B4%A3%E5%A3%B0%E6%98%8E.txt" target="_blank" rel="noopener">免责声明</a>
+      </div>
+    </div>
+    <div class="copy">
+      <span>© 2026 ARCA · BY 草履虫 · MIT LICENSE</span>
+      <span>EVERYTHING IN ONE WINDOW</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+(function(){
+  'use strict';
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ---------- 顶部进度 + 导航状态 ---------- */
+  var header = document.getElementById('header');
+  var progress = document.getElementById('progress');
+  function onScroll(){
+    var y = window.scrollY || document.documentElement.scrollTop;
+    header.classList.toggle('scrolled', y > 24);
+    var h = document.documentElement.scrollHeight - window.innerHeight;
+    progress.style.width = (h > 0 ? Math.min(100, (y / h) * 100) : 0) + '%';
+  }
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+
+  /* ---------- 移动端菜单 ---------- */
+  var menuBtn = document.getElementById('menuBtn');
+  menuBtn.addEventListener('click', function(){ header.classList.toggle('open'); });
+  document.querySelectorAll('#navLinks a').forEach(function(a){
+    a.addEventListener('click', function(){ header.classList.remove('open'); });
+  });
+
+  /* ---------- 鼠标聚光 ---------- */
+  var spot = document.querySelector('.spotlight');
+  var tx = 50, ty = 20, cx = 50, cy = 20;
+  window.addEventListener('pointermove', function(e){
+    tx = (e.clientX / window.innerWidth) * 100;
+    ty = (e.clientY / window.innerHeight) * 100;
+  }, { passive: true });
+  function spotLoop(){
+    cx += (tx - cx) * 0.08; cy += (ty - cy) * 0.08;
+    spot.style.setProperty('--mx', cx.toFixed(2) + '%');
+    spot.style.setProperty('--my', cy.toFixed(2) + '%');
+    requestAnimationFrame(spotLoop);
+  }
+  if (!reduce) spotLoop();
+
+  /* ---------- 滚动显现 ---------- */
+  var reveals = document.querySelectorAll('.reveal');
+  if ('IntersectionObserver' in window && !reduce) {
+    var io = new IntersectionObserver(function(entries){
+      entries.forEach(function(en){
+        if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); }
+      });
+    }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
+    reveals.forEach(function(el, i){ el.style.transitionDelay = Math.min(i % 6 * 55, 300) + 'ms'; io.observe(el); });
+  } else {
+    reveals.forEach(function(el){ el.classList.add('in'); });
+  }
+
+  /* ---------- 数字滚动 ---------- */
+  var counters = document.querySelectorAll('[data-count]');
+  function runCounter(el){
+    var target = parseInt(el.getAttribute('data-count'), 10) || 0;
+    if (reduce || target === 0) { el.textContent = String(target); return; }
+    var t0 = performance.now(), dur = 1200;
+    function step(now){
+      var p = Math.min(1, (now - t0) / dur);
+      var eased = 1 - Math.pow(1 - p, 3);
+      el.textContent = String(Math.round(target * eased));
+      if (p < 1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+  if ('IntersectionObserver' in window) {
+    var cio = new IntersectionObserver(function(entries){
+      entries.forEach(function(en){ if (en.isIntersecting) { runCounter(en.target); cio.unobserve(en.target); } });
+    }, { threshold: 0.6 });
+    counters.forEach(function(el){ cio.observe(el); });
+  } else { counters.forEach(function(el){ el.textContent = el.getAttribute('data-count'); }); }
+
+  /* ---------- 窗口 3D 倾斜 ---------- */
+  var stage = document.getElementById('stage');
+  var win = document.getElementById('tiltWin');
+  if (stage && win && !reduce) {
+    stage.addEventListener('pointermove', function(e){
+      var r = stage.getBoundingClientRect();
+      var px = (e.clientX - r.left) / r.width - 0.5;
+      var py = (e.clientY - r.top) / r.height - 0.5;
+      win.style.transform = 'rotateY(' + (-7 + px * 10).toFixed(2) + 'deg) rotateX(' + (3 - py * 8).toFixed(2) + 'deg) translateZ(0)';
+    });
+    stage.addEventListener('pointerleave', function(){
+      win.style.transform = 'rotateY(-7deg) rotateX(3deg)';
+    });
+  }
+
+  /* ---------- 星点背景 ---------- */
+  var canvas = document.getElementById('stars');
+  var ctx = canvas.getContext('2d');
+  var dots = [], W = 0, H = 0, dpr = Math.min(window.devicePixelRatio || 1, 2);
+  function resize(){
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = W * dpr; canvas.height = H * dpr;
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    var n = Math.round((W * H) / 26000);
+    dots = [];
+    for (var i = 0; i < n; i++) {
+      dots.push({
+        x: Math.random() * W, y: Math.random() * H,
+        r: Math.random() * 1.5 + 0.4,
+        vx: (Math.random() - 0.5) * 0.16, vy: (Math.random() - 0.5) * 0.16,
+        a: Math.random() * 0.5 + 0.15,
+        c: Math.random() > 0.78 ? '217,181,108' : '160,220,195'
+      });
+    }
+  }
+  function draw(){
+    ctx.clearRect(0, 0, W, H);
+    for (var i = 0; i < dots.length; i++) {
+      var d = dots[i];
+      d.x += d.vx; d.y += d.vy;
+      if (d.x < -10) d.x = W + 10; if (d.x > W + 10) d.x = -10;
+      if (d.y < -10) d.y = H + 10; if (d.y > H + 10) d.y = -10;
+      ctx.beginPath();
+      ctx.fillStyle = 'rgba(' + d.c + ',' + d.a + ')';
+      ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (var a = 0; a < dots.length; a++) {
+      for (var b = a + 1; b < dots.length; b++) {
+        var dx = dots[a].x - dots[b].x, dy = dots[a].y - dots[b].y;
+        var dist = dx * dx + dy * dy;
+        if (dist < 13000) {
+          var alpha = (1 - dist / 13000) * 0.12;
+          ctx.strokeStyle = 'rgba(150,210,185,' + alpha.toFixed(3) + ')';
+          ctx.lineWidth = 0.7;
+          ctx.beginPath();
+          ctx.moveTo(dots[a].x, dots[a].y);
+          ctx.lineTo(dots[b].x, dots[b].y);
+          ctx.stroke();
+        }
+      }
+    }
+    requestAnimationFrame(draw);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+  if (!reduce) draw(); else drawOnce();
+  function drawOnce(){
+    for (var i = 0; i < dots.length; i++) {
+      var d = dots[i];
+      ctx.beginPath();
+      ctx.fillStyle = 'rgba(' + d.c + ',' + d.a + ')';
+      ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  /* ---------- 下载按钮：镜像测速就绪后保持 GitHub 官方链接 ---------- */
+  var dl = document.getElementById('mainDownload');
+  if (dl) {
+    dl.addEventListener('click', function(){
+      progress.style.width = '100%';
+    });
+  }
+})();
+</script>
+</body>
+</html>
