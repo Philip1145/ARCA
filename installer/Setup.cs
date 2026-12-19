@@ -12,13 +12,13 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("ARCA")]
 [assembly: AssemblyCompany("草履虫")]
 [assembly: AssemblyCopyright("Copyright © 2026 草履虫")]
-[assembly: AssemblyVersion("1.3.8.0")]
-[assembly: AssemblyFileVersion("1.3.8.0")]
+[assembly: AssemblyVersion("1.3.9.0")]
+[assembly: AssemblyFileVersion("1.3.9.0")]
 
 static class Program
 {
     const string AppName = "ARCA";
-    const string AppVersion = "1.3.8";
+    const string AppVersion = "1.3.9";
     const string MainRel = @"Arca.exe";
     const string UninstName = "卸载 ARCA.exe";
     static string BaseDir { get { return AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'); } }
@@ -109,7 +109,7 @@ static class Program
         }
         else if (!File.Exists(payload))
         {
-            throw new Exception("安装数据缺失：这个 exe 不是完整版安装包，请重新获取完整的 ARCA-Setup-1.3.8.exe。");
+            throw new Exception("安装数据缺失：这个 exe 不是完整版安装包，请重新获取完整的 ARCA-Setup-1.3.9.exe。");
         }
 
         Directory.CreateDirectory(dir);
@@ -601,7 +601,7 @@ class SetupForm : Form
 
 static class ProgramInfo
 {
-    public const string Version = "1.3.7";
+    public const string Version = "1.3.9";
     public static string DefaultDir
     {
         get { return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\ARCA"); }
